@@ -140,10 +140,6 @@ class AIService:
         image_base64=None
     ):
         try:
-            # LIGNE DE DEBUG (si ça plante ici, c'est que l'indentation est décalée)
-            print(f"DEBUG: Type de viewer_data reçu : {type(viewer_data)}")
-            print(f"DEBUG: Contenu de viewer_data : {viewer_data}")
-
             if viewer_data and viewer_data.get("bot_tone") and viewer_data["bot_tone"] in VRAIS_TONS:
                 ton_personnalise = VRAIS_TONS[viewer_data["bot_tone"]]
                 nickname_temp = viewer_data.get("nickname") or username
@@ -272,19 +268,32 @@ Tu dois STRICTEMENT respecter ce caractère à chaque instant, même quand tu co
             else:
                 user_content = text_for_history
 
-            response = await self.client.chat.completions.create(
-                model="gpt-4o",
-                messages=[
-                    {"role": "system", "content": full_instructions},
-                    *history,
-                    {"role": "user", "content": user_content}
-                ],
-                temperature=0.8,
-                presence_penalty=0.6,
-                frequency_penalty=0.3
-            )
-
-            reply = response.choices[0].message.content.strip()
+            # 2e essai sans capture ni historique si l'IA échoue ou rend une réponse vide
+            # (elle peut refuser de répondre, par exemple à cause d'une image : content vaut alors None).
+            reply = ""
+            for attempt, (hist, content) in enumerate([(history, user_content), ([], text_for_history)], 1):
+                try:
+                    response = await self.client.chat.completions.create(
+                        model="gpt-4o",
+                        messages=[
+                            {"role": "system", "content": full_instructions},
+                            *hist,
+                            {"role": "user", "content": content}
+                        ],
+                        temperature=0.8,
+                        presence_penalty=0.6,
+                        frequency_penalty=0.3
+                    )
+                    choice = response.choices[0]
+                    reply = (choice.message.content or "").strip()
+                    if reply:
+                        break
+                    logger.warning(f"⚠️ [AI] Réponse vide pour {username} (essai {attempt}/2, fin={choice.finish_reason}, "
+                                   f"refus={getattr(choice.message, 'refusal', None)!r}, image={attempt == 1 and bool(image_base64)})")
+                except Exception as e:
+                    logger.warning(f"⚠️ [AI] Échec pour {username} (essai {attempt}/2) : {type(e).__name__} : {e}")
+            if not reply:
+                raise RuntimeError("aucune réponse de l'IA après 2 essais")
 
             # Nettoyage des préfixes indésirables (Félix : / Je :)
             reply = re.sub(r"^(Félix|Je|Réponse)\s*dit\s*:\s*", "", reply, flags=re.IGNORECASE)
@@ -301,7 +310,7 @@ Tu dois STRICTEMENT respecter ce caractère à chaque instant, même quand tu co
             return reply
 
         except Exception as e:
-            print(f"❌ [AI ERROR] : {e}")
+            logger.error(f"❌ [AI ERROR] {username} : {type(e).__name__} : {e}")
             return f"Miaou... mon cerveau a grillé."
 
 ai_service = AIService()
