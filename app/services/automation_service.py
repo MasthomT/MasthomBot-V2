@@ -382,6 +382,7 @@ async def _send(rule: dict, values: dict, test: bool = False, log=None) -> bool:
             text = render(template, values)
             sent = await alerts_service.send_chat(text)
             ok_all = ok_all and sent
+            await _run_own_command(template, text, sent)
             await _log_(rule["name"], tag + ("" if sent else "NON ENVOYÉ (bot non connecté au chat) · ") + text)
             logger.info(f"⚡ [AUTOMATISATION] « {rule['name']} » → {'envoyé' if sent else 'échec'} : {text}")
         return ok_all
@@ -398,6 +399,7 @@ async def _send(rule: dict, values: dict, test: bool = False, log=None) -> bool:
                 from app.services import alerts_service
                 text = render(st["text"], values)
                 sent = await alerts_service.send_chat(text)
+                await _run_own_command(st["text"], text, sent)
                 done = ("" if sent else "NON ENVOYÉ (bot non connecté au chat) · ") + text
             elif st["type"] in ("timer", "timer_stop"):
                 done = await _timer(st, values)
@@ -430,6 +432,18 @@ async def _send(rule: dict, values: dict, test: bool = False, log=None) -> bool:
         jobs.append(chat())
     results = await asyncio.gather(*jobs, return_exceptions=True)
     return all(r is True for r in results)
+
+
+async def _run_own_command(template: str, text: str, sent: bool):
+    """Le bot ignore ses propres messages : « !play … » écrit par une récompense ou une automatisation est lancé ici.
+    C'est le modèle réglé dans l'admin qui doit commencer par « ! » : un viewer ne peut pas en glisser un via {input}."""
+    if not sent or not template.lstrip().startswith("!"):
+        return
+    try:
+        from app.services.twitch_service import twitch_bot
+        await twitch_bot.run_own_play(text)
+    except Exception as e:
+        logger.error(f"❌ [PLAY] Commande écrite par le bot : {e}")
 
 
 async def _timer(st: dict, values: dict) -> str:

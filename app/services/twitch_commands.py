@@ -105,6 +105,41 @@ class ChatCommandsMixin:
         else:
             await self._play_clip(ctx, value["slug"], value["query"])
 
+    async def run_own_play(self, text: str) -> bool:
+        """Lance !play quand c'est le bot lui-même qui l'écrit (récompense, automatisation), avec les droits du streamer.
+        Renvoie True si la commande a été reconnue ; le téléchargement continue en arrière-plan."""
+        from types import SimpleNamespace
+        from app.services.bot_system_commands_service import get_config_by_name
+        text = (text or "").strip()
+        content, found = text, False
+        while content.startswith("!"):            # « !play !play lien » : le viewer a lui aussi écrit la commande
+            name, _, rest = content[1:].partition(" ")
+            hit = await get_config_by_name(name)
+            if not hit or hit[0] != "play":
+                break
+            if not hit[1].get("enabled", True):
+                return False
+            content, found = rest.strip(), True
+        channel = self.get_channel(self.channel_name) if found else None
+        if not channel:
+            return False
+        ctx = SimpleNamespace(channel=channel, author=SimpleNamespace(
+            name=self.channel_name, badges={}, is_broadcaster=True, is_mod=True))
+
+        async def run():
+            try:
+                kind, value = classify_play_input(content)
+                if kind in ("tiktok", "video"):
+                    await self._play_tiktok(ctx, value)
+                else:
+                    await self._play_clip(ctx, value["slug"], value["query"])
+            except Exception as e:
+                logger.error(f"❌ [PLAY] Lancé par le bot : {e}")
+
+        logger.info(f"▶️ [PLAY] Lancé par le bot : {text}")
+        self._own_play_task = asyncio.create_task(run())
+        return True
+
     async def _play_clip(self, ctx, slug, query):
         session = await self.get_web_session()
 
