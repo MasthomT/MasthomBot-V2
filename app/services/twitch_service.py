@@ -371,14 +371,16 @@ class MasthbotTwitch(ChatCommandsMixin, TimersMixin, commands.Bot):
                         break
             
             # --- 🎂 DÉTECTION ANNIVERSAIRE (une seule fois par session) ---
-            from app.services.ai_service import ai_service, is_birthday_today
+            from app.services.ai_service import ai_service, is_birthday_today, ai_paused
             force_birthday = False
-            if is_birthday_today(viewer_dict.get('birthday', '')) and username.lower() not in _birthday_wished:
+            if not ai_paused() and is_birthday_today(viewer_dict.get('birthday', '')) and username.lower() not in _birthday_wished:
                 _birthday_wished.add(username.lower())
                 force_birthday = True
                 logger.info(f"🎂 Anniversaire détecté pour {username} — Félix va le souhaiter !")
 
-            if force_birthday or is_mentioned or random.randint(1, 100) <= int(config.get('intervention_rate', 20)):
+            if ai_paused():
+                pass  # 💸 crédits OpenAI épuisés : Félix se tait
+            elif force_birthday or is_mentioned or random.randint(1, 100) <= int(config.get('intervention_rate', 20)):
                 try:
                     points = viewer_dict.get('points', 0)
                     viewer_level = max(1, int((points / 100) ** (1 / 2.2))) if points > 0 else 1

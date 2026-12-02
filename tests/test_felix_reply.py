@@ -37,3 +37,21 @@ def test_first_try(monkeypatch):
 def test_gives_up(monkeypatch):
     out, seen = _ask([None, None], monkeypatch)
     assert "grillé" in out and len(seen) == 2 and not A._conv_history
+
+
+class _Quota(Exception):
+    code = "credit_balance_exhausted"
+    type = "insufficient_quota"
+
+
+def test_out_of_credits_silence(monkeypatch):
+    """Crédits épuisés : pas de 2e essai, Félix se tait, puis reparle quand ils reviennent."""
+    monkeypatch.setattr(A, "_quota_paused_until", 0.0)
+    monkeypatch.setattr(A, "_quota_paused", False)
+    out, seen = _ask([_Quota("no credits")], monkeypatch)
+    assert out is None and len(seen) == 1 and A.ai_paused()
+    out, seen = _ask(["miaou"], monkeypatch)       # pendant la pause : aucun appel
+    assert out is None and seen == []
+    monkeypatch.setattr(A, "_quota_paused_until", 0.0)  # 10 min plus tard
+    out, seen = _ask(["miaou"], monkeypatch)
+    assert out == "miaou" and not A._quota_paused

@@ -25,6 +25,39 @@ _stream_observations: list[tuple[str, str]] = []  # [(hh:mm, description), ...]
 MAX_OBSERVATIONS = 12   # 1 heure (12 × 5 min)
 VISION_INTERVAL  = 300  # secondes entre chaque capture
 
+# 💸 Crédits OpenAI épuisés : Félix se tait (aucune réponse, aucune capture) au lieu
+# d'enchaîner des appels refusés. Un seul essai toutes les 10 min pour voir s'ils sont revenus.
+QUOTA_RETRY_SEC = 600
+_quota_paused_until = 0.0
+_quota_paused = False
+
+
+def _is_quota_error(e: Exception) -> bool:
+    codes = {getattr(e, "code", None), getattr(e, "type", None)}
+    return bool(codes & {"insufficient_quota", "credit_balance_exhausted"}) or "credit_balance_exhausted" in str(e)
+
+
+def ai_paused() -> bool:
+    """Vrai tant que les crédits sont épuisés et que le prochain essai n'est pas encore dû."""
+    return time.time() < _quota_paused_until
+
+
+def _mark_out_of_credits():
+    global _quota_paused_until, _quota_paused
+    if not _quota_paused:
+        logger.error("💸 [AI] Plus de crédits OpenAI : Félix se tait (plus de réponses ni d'analyse du stream). "
+                     "Nouvel essai toutes les 10 min — ajouter des crédits sur platform.openai.com.")
+    _quota_paused = True
+    _quota_paused_until = time.time() + QUOTA_RETRY_SEC
+
+
+def _mark_ok():
+    global _quota_paused_until, _quota_paused
+    if _quota_paused:
+        logger.info("✅ [AI] Crédits OpenAI revenus : Félix reparle.")
+    _quota_paused = False
+    _quota_paused_until = 0.0
+
 
 async def _vision_should_run() -> bool:
     """Vrai seulement si la chaîne est en live et que l'IA est activée dans les réglages."""
@@ -48,7 +81,7 @@ async def felix_vision_loop():
         try:
             # 💸 On n'appelle gpt-4o que pendant un live ET si l'IA est activée :
             # avant, une capture partait toutes les 5 min dès qu'OBS était ouvert.
-            if not await _vision_should_run():
+            if ai_paused() or not await _vision_should_run():
                 continue
             screenshot = await asyncio.to_thread(_obs.take_screenshot)
             if not screenshot:
@@ -76,7 +109,8 @@ async def felix_vision_loop():
                 temperature=0.3,
             )
 
-            desc = resp.choices[0].message.content.strip()
+            _mark_ok()
+            desc = (resp.choices[0].message.content or "").strip()
 
             # On n'enregistre pas les captures hors-stream
             if "hors stream" not in desc.lower() and "écran noir" not in desc.lower():
@@ -86,7 +120,10 @@ async def felix_vision_loop():
                 logger.info(f"👁️ [VISION] {now} → {desc}")
 
         except Exception as e:
-            logger.error(f"❌ [VISION] Erreur capture : {e}")
+            if _is_quota_error(e):
+                _mark_out_of_credits()
+            else:
+                logger.error(f"❌ [VISION] Erreur capture : {e}")
 
 def is_birthday_today(birthday_str: str) -> bool:
     """Détecte si aujourd'hui est l'anniversaire, peu importe le format stocké."""
@@ -139,6 +176,9 @@ class AIService:
         discord_link, youtube_link, planning, system_prompt, base_context, response_length,
         image_base64=None
     ):
+        """Réponse de Félix, ou None s'il doit se taire (crédits OpenAI épuisés)."""
+        if ai_paused():
+            return None
         try:
             if viewer_data and viewer_data.get("bot_tone") and viewer_data["bot_tone"] in VRAIS_TONS:
                 ton_personnalise = VRAIS_TONS[viewer_data["bot_tone"]]
@@ -284,6 +324,7 @@ Tu dois STRICTEMENT respecter ce caractère à chaque instant, même quand tu co
                         presence_penalty=0.6,
                         frequency_penalty=0.3
                     )
+                    _mark_ok()
                     choice = response.choices[0]
                     reply = (choice.message.content or "").strip()
                     if reply:
@@ -291,6 +332,9 @@ Tu dois STRICTEMENT respecter ce caractère à chaque instant, même quand tu co
                     logger.warning(f"⚠️ [AI] Réponse vide pour {username} (essai {attempt}/2, fin={choice.finish_reason}, "
                                    f"refus={getattr(choice.message, 'refusal', None)!r}, image={attempt == 1 and bool(image_base64)})")
                 except Exception as e:
+                    if _is_quota_error(e):
+                        _mark_out_of_credits()
+                        return None
                     logger.warning(f"⚠️ [AI] Échec pour {username} (essai {attempt}/2) : {type(e).__name__} : {e}")
             if not reply:
                 raise RuntimeError("aucune réponse de l'IA après 2 essais")
