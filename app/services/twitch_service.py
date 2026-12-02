@@ -207,6 +207,10 @@ class MasthbotTwitch(ChatCommandsMixin, TimersMixin, commands.Bot):
                 custom_message=config.get('discord_notify_message')
             )
 
+    async def event_raw_data(self, data):
+        """Toute donnée reçue du t'chat, PING de Twitch compris (≈ toutes les 5 min) : le pouls de la connexion."""
+        self._last_raw_at = time.time()
+
     async def event_message(self, message):
         if message.echo or not message.author:
             return

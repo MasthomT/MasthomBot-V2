@@ -18,6 +18,9 @@ from app.services.twitch_common import safe_send
 logger = logging.getLogger("masthbot.twitch")
 
 
+IRC_PULSE_TIMEOUT = 11 * 60     # deux PING de Twitch manqués
+
+
 class TimersMixin:
     @routines.routine(seconds=60)
     async def watchtime_timer(self):
@@ -533,7 +536,8 @@ class TimersMixin:
             "Compteur Subs": self.sync_subs_timer,
             "Compteur Viewers": self.sync_viewers_timer,
             "Expiration VIP": self.vip_expiration_timer,
-            "Détecteur Followers": self.followers_detector_timer
+            "Détecteur Followers": self.followers_detector_timer,
+            "Pouls du t'chat": self.irc_pulse_timer,
         }
 
         for name, routine in routines_to_check.items():
@@ -586,6 +590,23 @@ class TimersMixin:
                 logger.error(f"🚨 [IRC WATCHDOG] Envois bloqués depuis {int(time.time() - twitch_common._send_failure_since)}s — reconnexion forcée.")
                 import signal as _signal
                 os.kill(os.getpid(), _signal.SIGTERM)
+
+    @routines.routine(seconds=60)
+    async def irc_pulse_timer(self):
+        """Connexion au t'chat morte sans le savoir (vu le 02/12/2026 : coupure réseau vers 3 h 50, plus rien reçu
+        ni envoyé jusqu'au redémarrage à 9 h 16, sans aucune alerte). Twitch envoie un PING environ toutes les
+        5 minutes, même quand le t'chat est muet : sans rien reçu depuis 11 minutes, la connexion est morte."""
+        if not getattr(self, 'is_ready_flag', False):
+            return
+        last = getattr(self, '_last_raw_at', None)
+        if last is None:
+            self._last_raw_at = time.time()
+            return
+        silence = time.time() - last
+        if silence > IRC_PULSE_TIMEOUT:
+            logger.error(f"🚨 [IRC WATCHDOG] Plus rien reçu du t'chat depuis {int(silence // 60)} min (pas même le PING de Twitch) — redémarrage du bot.")
+            import signal as _signal
+            os.kill(os.getpid(), _signal.SIGTERM)
 
     @routines.routine(seconds=60)
     async def followers_detector_timer(self):
