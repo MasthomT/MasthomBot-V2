@@ -10,7 +10,7 @@
   /* teinte transparente de tout l'écran (thème : ex. vert Zelda), tout en bas : sous le cadre et sous les widgets */
   #tint { position: absolute; inset: 0; z-index: 0; pointer-events: none; display: none; }
   /* cadre aura en marge (réglé dans /admin/scene) : sous les widgets */
-  #frame { position: absolute; inset: 0; z-index: 0; pointer-events: none; display: none; box-sizing: border-box;
+  #frame, #tframe { position: absolute; inset: 0; z-index: 0; pointer-events: none; display: none; box-sizing: border-box;
            border: 3px solid var(--frame, #ff7a18);
            box-shadow: inset 0 0 15px 2px var(--frame, #ff7a18), inset 0 0 58px 4px var(--frame-a, #ff7a188c), inset 0 0 154px var(--frame-b, #ff7a1847); }
   .widget {
@@ -20,7 +20,7 @@
 </style>
 </head>
 <body>
-<div id="stage"><div id="tint"></div><div id="frame"></div></div>
+<div id="stage"><div id="tint"></div><div id="frame"></div><div id="tframe"></div></div>
 <script>
   // Cette page ne contient que des cadres transparents ; chaque widget est une page d'overlay existante.
   // Le placement est géré dans /admin/scene et rechargé toutes les 5 s sans toucher aux cadres inchangés.
@@ -30,14 +30,22 @@
   const stage = document.getElementById('stage');
   const frames = new Map(); // key -> { el, sig }
   const $frame = document.getElementById('frame');
+  // Cadre aura d'un écran de titre : dessiné ici, plein écran, et plus dans le widget Titre
+  // (sinon il suivait le titre quand on déplaçait celui-ci dans la scène).
+  const $tframe = document.getElementById('tframe');
+  const titleFrames = new Map(); // key du widget Titre -> cadre demandé ?
   let frameCfg = null, auraColor = null, auraBase = '#ff7a18';
   let sceneTint = false, themeTint = null;       // la teinte ne s'applique qu'aux scènes où elle est cochée (début, pause, fin)
   // Couleur de l'aura : celle choisie par un viewer (récompense « Aura ») sinon celle de la scène
   function applyFrame() {
     if (!frameCfg) return;
     const c = auraColor || auraBase, h = (a) => c + Math.round(a * 255).toString(16).padStart(2, '0');
-    $frame.style.setProperty('--frame', c); $frame.style.setProperty('--frame-a', h(.55)); $frame.style.setProperty('--frame-b', h(.28));
+    for (const el of [$frame, $tframe]) { el.style.setProperty('--frame', c); el.style.setProperty('--frame-a', h(.55)); el.style.setProperty('--frame-b', h(.28)); }
     $frame.style.display = frameCfg.on ? 'block' : 'none';
+    // au même niveau que le titre (devant son fond), et seulement si la scène n'a pas déjà son propre cadre
+    const on = [...titleFrames].filter(([k, v]) => v && frames.has(k));
+    $tframe.style.zIndex = Math.max(0, ...on.map(([k]) => +frames.get(k).el.style.zIndex || 0));
+    $tframe.style.display = (!frameCfg.on && on.length) ? 'block' : 'none';
   }
   function pollAura() {
     fetch('/api/aura?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json())
@@ -76,7 +84,7 @@
     applyFrame();
     const wanted = new Set(layout.map(w => w.key));
     for (const [key, f] of frames) {
-      if (!wanted.has(key)) { f.el.remove(); frames.delete(key); }
+      if (!wanted.has(key)) { f.el.remove(); frames.delete(key); titleFrames.delete(key); }
     }
     for (const w of layout) {
       const url = resolveUrl(w.url);
@@ -94,7 +102,18 @@
       }
       place(f.el, w);
     }
+    applyFrame();
   }
+
+  window.addEventListener('message', (e) => {
+    const d = e.data || {};
+    if (d.type !== 'title-frame') return;
+    for (const [key, f] of frames) {
+      if (f.el.contentWindow !== e.source) continue;
+      e.source.postMessage({ type: 'frame-host' }, '*');   // le titre masque alors son propre cadre
+      if (titleFrames.get(key) !== !!d.on) { titleFrames.set(key, !!d.on); applyFrame(); }
+    }
+  });
 
   refresh();
   setInterval(refresh, 5000);
