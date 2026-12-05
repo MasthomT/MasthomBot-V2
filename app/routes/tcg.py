@@ -32,8 +32,12 @@ def _err(e: Exception):
 # ─────────────── public (site fel-x.icu) ───────────────
 @public_router.get("/api/tcg/cards")
 async def api_cards():
+    """Les viewers ne voient jamais le catalogue : seulement combien de cartes existent par rareté."""
     cards = await T.list_cards(status="published")
-    return {"cards": [_public(c) for c in cards], "rarities": T.RARITIES}
+    totals = {}
+    for c in cards:
+        totals[c["rarity"]] = totals.get(c["rarity"], 0) + 1
+    return {"cards": [], "total": len(cards), "totals": totals, "rarities": T.RARITIES}
 
 
 @public_router.get("/api/tcg/collection")
@@ -68,6 +72,31 @@ async def admin_sync():
 
 class CardPayload(BaseModel):
     data: dict
+
+
+class ViewerExtraPayload(BaseModel):
+    username: str
+
+
+@admin_router.get("/admin/api/tcg/viewers/extra")
+async def admin_viewer_extra():
+    return {"viewers": [{**v, "added_at": v["added_at"].isoformat()} for v in await T.get_viewer_extra()]}
+
+
+@admin_router.post("/admin/api/tcg/viewers/extra")
+async def admin_add_viewer_extra(p: ViewerExtraPayload):
+    try:
+        v = await T.add_viewer_extra(p.username)
+    except ValueError as e:
+        _err(e)
+    res = await T.sync_viewers()
+    return {"viewer": v, "sync": res}
+
+
+@admin_router.delete("/admin/api/tcg/viewers/extra/{twitch_id}")
+async def admin_remove_viewer_extra(twitch_id: str):
+    await T.remove_viewer_extra(twitch_id)
+    return {"sync": await T.sync_viewers()}
 
 
 @admin_router.put("/admin/api/tcg/cards/{card_id}")

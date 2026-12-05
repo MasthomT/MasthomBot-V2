@@ -35,14 +35,21 @@
         <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
             <div>
                 <h1 class="text-3xl font-black text-white"><i class="fas fa-layer-group text-indigo-400 mr-2"></i>Cartes (TCG)</h1>
-                <p class="text-slate-400 text-sm mt-1">Les cartes sont tirées de la chaîne. Un <b>brouillon</b> suit les chiffres à chaque synchronisation ; une carte <b>publiée</b> est figée et visible sur fel-x.icu.</p>
+                <p class="text-slate-400 text-sm mt-1">Les cartes sont tirées de la chaîne. Un <b>brouillon</b> suit les chiffres à chaque synchronisation ; une carte <b>publiée</b> est figée et peut sortir des boosters. Sur fel-x.icu, chaque viewer ne voit que les cartes qu'il possède.</p>
             </div>
             <div class="flex flex-wrap gap-2 items-center">
                 <span id="syncInfo" class="text-xs text-slate-400"></span>
                 <button class="btn" id="btnSync"><i class="fas fa-rotate mr-1"></i>Synchroniser</button>
                 <button class="btn" id="btnNew"><i class="fas fa-plus mr-1"></i>Nouvelle carte</button>
+                <button class="btn" id="btnExtra"><i class="fas fa-user-plus mr-1"></i>Viewers ajoutés à la main</button>
                 <button class="btn btn-main" id="btnPublish"><i class="fas fa-paper-plane mr-1"></i>Publier les brouillons</button>
             </div>
+        </div>
+
+        <div id="extraBox" class="hidden bg-slate-800/60 border border-slate-700 rounded-xl p-4 mb-6">
+            <p class="text-sm text-slate-300 mb-3">Ont une carte Viewer automatiquement : les followers qui ont déjà parlé, <b>tous les modos</b> et <b>tous les VIP</b>. Ajoute ici ceux qui doivent l'avoir quand même (jamais parlé, plus follower…). Leur carte est créée tout de suite.</p>
+            <div class="flex gap-2 mb-3"><input class="inp" id="extraName" placeholder="pseudo Twitch"><button class="btn btn-main whitespace-nowrap" id="btnExtraAdd">Ajouter</button></div>
+            <div id="extraList" class="flex flex-wrap gap-2"></div>
         </div>
 
         <div id="stats" class="grid grid-cols-2 md:grid-cols-6 gap-3 mb-6"></div>
@@ -321,6 +328,24 @@
         if (t.dataset.tab === 'gain') loadGain();
     });
     ['fq', 'ftype', 'frar', 'fst'].forEach(id => $(id).addEventListener('input', () => { shown = 60; renderGrid(); }));
+
+    async function loadExtra() {
+        const j = await api('/admin/api/tcg/viewers/extra');
+        $('extraList').innerHTML = j.viewers.length ? j.viewers.map(v => '<span class="bg-slate-700 rounded-full pl-3 pr-1 py-1 text-sm">' + esc(v.username)
+            + ' <button class="ml-1 px-2 rounded-full hover:bg-red-800" data-x="' + esc(v.twitch_id) + '" title="Retirer">×</button></span>').join('')
+            : '<span class="text-xs text-slate-500">Personne pour l\'instant.</span>';
+        $('extraList').querySelectorAll('[data-x]').forEach(b => b.onclick = async () => {
+            if (!confirm('Retirer ce viewer de la liste ? Sa carte disparaît si elle est encore en brouillon et que personne ne l\'a.')) return;
+            await send('DELETE', '/admin/api/tcg/viewers/extra/' + b.dataset.x); loadExtra(); loadCards(); loadOverview();
+        });
+    }
+    $('btnExtra').onclick = () => { $('extraBox').classList.toggle('hidden'); if (!$('extraBox').classList.contains('hidden')) loadExtra(); };
+    $('btnExtraAdd').onclick = async () => {
+        const n = $('extraName').value.trim(); if (!n) return;
+        const j = await send('POST', '/admin/api/tcg/viewers/extra', { username: n });
+        $('extraName').value = ''; loadExtra(); loadCards(); loadOverview();
+        alert('Carte de ' + j.viewer.username + ' : ' + (j.sync.new ? 'créée.' : 'déjà là, mise à jour.'));
+    };
     $('btnMore').onclick = () => { shown += 60; renderGrid(); };
     $('btnSync').onclick = async () => {
         await send('POST', '/admin/api/tcg/sync');

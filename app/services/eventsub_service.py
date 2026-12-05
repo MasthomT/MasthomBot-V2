@@ -467,6 +467,11 @@ async def eventsub_routine():
                                         asyncio.create_task(mod_guard_service.on_moderator_added(event))
                                 except Exception as e:
                                     logger.error(f"❌ [MODGUARD] Événement modérateur : {e}")
+                                try:   # TCG : tous les modos ont leur carte
+                                    from app.services import tcg_service
+                                    tcg_service.request_viewer_sync()
+                                except Exception as e:
+                                    logger.error(f"❌ [TCG] Modo : {e}")
 
                             elif sub_type == "channel.ban":
                                 user_name = event.get("user_name", "Inconnu")

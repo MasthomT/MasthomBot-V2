@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import math
+import re
 import zlib
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -276,29 +277,75 @@ async def _role_ids(session, bid: str) -> tuple[set, set]:
     return mods, vips
 
 
+async def get_viewer_extra() -> list:
+    """Viewers ajoutés à la main dans l'admin (carte même sans message ni follow)."""
+    async with get_db_connection() as db:
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_viewer_extra (twitch_id TEXT PRIMARY KEY, username TEXT NOT NULL, "
+                         "added_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+        return [dict(r) for r in await (await db.execute("SELECT twitch_id, username, added_at FROM tcg_viewer_extra ORDER BY lower(username)")).fetchall()]
+
+
+async def add_viewer_extra(username: str) -> dict:
+    name = (username or "").strip().lstrip("@").lower()
+    if not re.fullmatch(r"[a-z0-9_]{2,25}", name):
+        raise ValueError("Pseudo Twitch invalide.")
+    async with aiohttp.ClientSession() as s:
+        data = await _get(s, "users", [("login", name)])
+    u = (data.get("data") or [None])[0]
+    if not u:
+        raise ValueError(f"« {name} » n'existe pas sur Twitch.")
+    await get_viewer_extra()
+    async with get_db_connection() as db:
+        await db.execute("INSERT INTO tcg_viewer_extra (twitch_id, username) VALUES ($1, $2) ON CONFLICT (twitch_id) DO UPDATE SET username = $2",
+                         (u["id"], u["display_name"] or u["login"]))
+        await db.execute("INSERT INTO viewers (twitch_id, username) VALUES ($1, $2) ON CONFLICT (twitch_id) DO NOTHING", (u["id"], u["login"]))
+    return {"twitch_id": u["id"], "username": u["display_name"] or u["login"]}
+
+
+async def remove_viewer_extra(twitch_id: str):
+    await get_viewer_extra()
+    async with get_db_connection() as db:
+        await db.execute("DELETE FROM tcg_viewer_extra WHERE twitch_id = $1", (str(twitch_id),))
+
+
 async def _viewer_cards(session, bid: str) -> list:
-    """Une carte par follower qui a déjà écrit au moins une fois dans le t'chat."""
+    """Une carte par follower qui a déjà écrit dans le t'chat, plus TOUS les modos et VIP, plus les ajouts de l'admin."""
     follows = {f["user_id"]: f for f in await _paged(session, "channels/followers", [("broadcaster_id", bid)])}
+    mods, vips = await _role_ids(session, bid)
+    extra = {e["twitch_id"] for e in await get_viewer_extra()}
     async with get_db_connection() as db:
         cur = await db.execute("SELECT twitch_id, username, watchtime, messages, sub_months, is_mod, is_vip, is_artist, last_seen "
-                               "FROM viewers WHERE messages > 0 AND twitch_id <> $1", (bid,))
-        rows = [dict(r) for r in await cur.fetchall()]
-    viewers = [v for v in rows if v["twitch_id"] in follows and not is_bot_name(v["username"])]
-    mods, vips = await _role_ids(session, bid)
-    users = await _users(session, [v["twitch_id"] for v in viewers])
+                               "FROM viewers WHERE twitch_id <> $1", (bid,))
+        rows = {r["twitch_id"]: dict(r) for r in await cur.fetchall()}
+    if mods is None:
+        mods = {k for k, v in rows.items() if v["is_mod"]}
+    if vips is None:
+        vips = {k for k, v in rows.items() if v["is_vip"]}
+    forced = (mods | vips | extra) - {bid}
+    for k in forced - set(rows):    # modo / VIP jamais vu par le bot : carte quand même
+        rows[k] = dict(twitch_id=k, username="", watchtime=0, messages=0, sub_months=0, is_mod=0, is_vip=0, is_artist=0, last_seen=None)
+    users = await _users(session, [k for k, v in rows.items() if k in forced or ((v["messages"] or 0) > 0 and k in follows)])
+    viewers = []
+    for k, v in rows.items():
+        v["username"] = v["username"] or (users.get(k) or {}).get("login", "")
+        if k in forced:
+            if v["username"].lower() not in BOT_NAMES:      # tous les modos/VIP (Félix compris), sauf les bots tiers
+                viewers.append(v)
+        elif (v["messages"] or 0) > 0 and k in follows and not is_bot_name(v["username"]):
+            viewers.append(v)
+    viewers = [v for v in viewers if v["twitch_id"] in users]      # compte Twitch supprimé : pas de carte
     now = datetime.now(timezone.utc)
     scores, roles, presence = {}, {}, {}
     for v in viewers:
         k = v["twitch_id"]
-        fd = datetime.fromisoformat(follows[k]["followed_at"].replace("Z", "+00:00"))
-        v["_fdays"] = max(0, (now - fd).days)
+        f = follows.get(k)
+        fd = datetime.fromisoformat(f["followed_at"].replace("Z", "+00:00")) if f else None
+        v["_fdays"] = max(0, (now - fd).days) if fd else 0
         v["_fdate"] = fd
-        seen = v["last_seen"].replace(tzinfo=timezone.utc) if v["last_seen"] else fd
+        seen = v["last_seen"].replace(tzinfo=timezone.utc) if v["last_seen"] else None
         v["_seen"] = seen
-        is_mod = (k in mods) if mods is not None else bool(v["is_mod"])
-        is_vip = (k in vips) if vips is not None else bool(v["is_vip"])
-        roles[k] = "mod" if is_mod else "vip" if is_vip else ""
-        scores[k] = viewer_score(v["sub_months"] or 0, v["_fdays"], (now - seen).total_seconds() / 86400)
+        roles[k] = "mod" if k in mods else "vip" if k in vips else ""
+        scores[k] = viewer_score(v["sub_months"] or 0, v["_fdays"], (now - seen).total_seconds() / 86400 if seen else 365)
         presence[k] = (v["watchtime"] or 0) / 3600 * 10 + (v["messages"] or 0)
     rar, pl, pp = viewer_rarities(scores, roles), percentiles(scores), percentiles(presence)
     cards = []
@@ -312,9 +359,10 @@ async def _viewer_cards(session, bid: str) -> list:
         cards.append(dict(
             type="viewer", ref=k, title=u.get("display_name") or v["username"], subtitle=role,
             image=u.get("profile_image_url", ""),
-            info=[["Follow", duration_label(v["_fdays"])], ["Sub", f"{subm} mois" if subm else "non"]],
-            flavor=f"Follow depuis le {fr_date(v['_fdate'])}." + (f" Compte créé le {acc}." if acc else "")
-                   + f"\n{fmt_int(hours)} h de présence, {fmt_int(v['messages'])} messages.\nVu pour la dernière fois le {fr_date(v['_seen'])}.",
+            info=[["Follow", duration_label(v["_fdays"]) if v["_fdate"] else "—"], ["Sub", f"{subm} mois" if subm else "non"]],
+            flavor=(f"Follow depuis le {fr_date(v['_fdate'])}." if v["_fdate"] else "") + (f" Compte créé le {acc}." if acc else "")
+                   + f"\n{fmt_int(hours)} h de présence, {fmt_int(v['messages'] or 0)} messages."
+                   + (f"\nVu pour la dernière fois le {fr_date(v['_seen'])}." if v["_seen"] else ""),
             rarity=rar[k], score=round(scores[k], 1), attack=power(pp[k], rar[k], k + "a"), defense=power(pl[k], rar[k], k + "d")))
     return cards
 
