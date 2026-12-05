@@ -50,6 +50,7 @@
         <div class="flex gap-2 mb-4">
             <div class="tab on" data-tab="cat">Catalogue</div>
             <div class="tab" data-tab="prop">Propositions <span id="propN" class="ml-1 text-amber-300"></span></div>
+            <div class="tab" data-tab="gain">Boosters &amp; gains</div>
         </div>
 
         <section id="tab-cat">
@@ -69,6 +70,76 @@
             <div id="props" class="space-y-3"></div>
         </section>
     </main>
+
+    <!-- (onglet Boosters & gains : injecté dans main) -->
+    <template id="gainTpl">
+        <section id="tab-gain" class="hidden space-y-5">
+            <div class="grid lg:grid-cols-2 gap-5">
+                <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white"><i class="fas fa-gift text-indigo-400 mr-1"></i>Récompense « booster du jour » (points de chaîne)</h3>
+                    <p class="text-xs text-slate-400">Une fois par jour et par viewer (au-delà, le bot rembourse les points). Créée sur Twitch à l'enregistrement.</p>
+                    <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="reward.enabled"> Active sur Twitch</label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="col-span-2"><label class="lbl">Titre sur Twitch</label><input class="inp" data-c="reward.title" maxlength="45"></div>
+                        <div><label class="lbl">Prix (points)</label><input class="inp" type="number" min="1" data-c="reward.cost"></div>
+                        <div><label class="lbl">Booster donné</label><select class="inp kind" data-c="reward.kind"></select></div>
+                        <div class="col-span-2"><label class="lbl">Description</label><input class="inp" data-c="reward.prompt" maxlength="200"></div>
+                    </div>
+                    <p class="text-[11px] text-slate-500" id="rewardState"></p>
+                </div>
+                <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white"><i class="fas fa-trophy text-amber-300 mr-1"></i>Podium et abonnements</h3>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div><label class="lbl">First</label><select class="inp kind none" data-c="podium.1"></select></div>
+                        <div><label class="lbl">Deuz</label><select class="inp kind none" data-c="podium.2"></select></div>
+                        <div><label class="lbl">Troiz</label><select class="inp kind none" data-c="podium.3"></select></div>
+                        <div><label class="lbl">Sub / resub tier 1</label><select class="inp kind none" data-c="sub.t1"></select></div>
+                        <div><label class="lbl">Tier 2</label><select class="inp kind none" data-c="sub.t2"></select></div>
+                        <div><label class="lbl">Tier 3</label><select class="inp kind none" data-c="sub.t3"></select></div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-4 pt-2">
+                        <div><label class="lbl">Subs offerts (à partir de…)</label><div id="tiers-gifts" class="space-y-2"></div></div>
+                        <div><label class="lbl">Bits (à partir de…)</label><div id="tiers-bits" class="space-y-2"></div></div>
+                    </div>
+                </div>
+                <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white"><i class="fas fa-people-arrows text-emerald-300 mr-1"></i>Raids</h3>
+                    <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="raid.enabled"> Cartes pour les raids</label>
+                    <label class="flex items-center gap-2 text-sm"><input type="checkbox" data-c="raid.raider_card_per_viewer"> Le streamer qui raide gagne 1 carte par viewer amené (en boosters de 5 + le reste en cartes à découvrir)</label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div><label class="lbl">Cartes pour chaque viewer du raid</label><input class="inp" type="number" min="0" max="10" data-c="raid.viewer_cards"></div>
+                        <div><label class="lbl">S'il écrit dans les (minutes)</label><input class="inp" type="number" min="1" max="30" data-c="raid.window_min"></div>
+                    </div>
+                </div>
+                <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white"><i class="fas fa-bolt text-yellow-300 mr-1"></i>Drops pendant le live et commandes</h3>
+                    <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="drop.enabled"> Une carte apparaît régulièrement à l'écran</label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div><label class="lbl">Toutes les (minutes)</label><input class="inp" type="number" min="2" max="240" data-c="drop.interval_min"></div>
+                        <div><label class="lbl">Temps pour l'attraper (s)</label><input class="inp" type="number" min="10" max="600" data-c="drop.window_sec"></div>
+                        <div><label class="lbl">Commande pour l'attraper</label><input class="inp" data-c="drop.command"></div>
+                        <div><label class="lbl">Commande d'ouverture</label><input class="inp" data-c="open_command"></div>
+                    </div>
+                    <p class="text-[11px] text-slate-500">Le widget « Cartes TCG » doit être activé dans Overlays › Scène OBS pour voir les drops et les ouvertures à l'écran.</p>
+                    <button class="btn" id="btnDrop"><i class="fas fa-bolt mr-1"></i>Lancer un drop maintenant</button>
+                </div>
+            </div>
+            <div class="flex justify-end"><button class="btn btn-main" id="btnSaveCfg"><i class="fas fa-floppy-disk mr-1"></i>Enregistrer les réglages</button></div>
+            <div class="grid lg:grid-cols-2 gap-5">
+                <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white"><i class="fas fa-hand-holding-heart text-pink-300 mr-1"></i>Offrir un booster</h3>
+                    <div class="grid grid-cols-[1fr_auto_80px_auto] gap-2">
+                        <input class="inp" id="gName" placeholder="pseudo du viewer"><select class="inp kind" id="gKind"></select>
+                        <input class="inp" id="gCount" type="number" min="1" max="50" value="1"><button class="btn btn-main" id="btnGiveB">Offrir</button>
+                    </div>
+                </div>
+                <div class="panel rounded-2xl p-5">
+                    <h3 class="font-black text-white mb-2"><i class="fas fa-clock-rotate-left text-slate-400 mr-1"></i>Derniers boosters gagnés</h3>
+                    <div id="hist" class="text-sm max-h-80 overflow-y-auto custom-scrollbar"></div>
+                </div>
+            </div>
+        </section>
+    </template>
 
     <!-- Éditeur d'une carte -->
     <aside id="drawer" class="closed fixed top-0 right-0 h-full w-full max-w-3xl bg-slate-900 border-l border-slate-700 z-50 overflow-y-auto custom-scrollbar">
@@ -246,7 +317,8 @@
     // ── actions générales ──
     document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
         document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-        $('tab-cat').classList.toggle('hidden', t.dataset.tab !== 'cat'); $('tab-prop').classList.toggle('hidden', t.dataset.tab !== 'prop');
+        ['cat', 'prop', 'gain'].forEach(k => $('tab-' + k).classList.toggle('hidden', t.dataset.tab !== k));
+        if (t.dataset.tab === 'gain') loadGain();
     });
     ['fq', 'ftype', 'frar', 'fst'].forEach(id => $(id).addEventListener('input', () => { shown = 60; renderGrid(); }));
     $('btnMore').onclick = () => { shown += 60; renderGrid(); };
@@ -264,6 +336,49 @@
         const title = prompt('Titre de la nouvelle carte (type Moment — tu pourras tout modifier ensuite) :'); if (!title) return;
         const j = await send('POST', '/admin/api/tcg/cards', { data: { type: 'moment', title } });
         await loadCards(); loadOverview(); openCard(j.card.id);
+    };
+    // ── Boosters & gains ──
+    document.querySelector('main').appendChild($('gainTpl').content.cloneNode(true));
+    let gcfg = null, KINDS = {};
+    const getp = (o, p) => p.split('.').reduce((a, k) => a && a[k], o);
+    const setp = (o, p, v) => { const ks = p.split('.'); const last = ks.pop(); ks.reduce((a, k) => a[k], o)[last] = v; };
+    function tierRows(id, list) {
+        const box = $(id);
+        box.innerHTML = list.map(([n, k]) => '<div class="flex gap-2 tier"><input class="inp" type="number" min="1" value="' + n + '" style="width:90px">'
+            + '<select class="inp">' + Object.entries(KINDS).map(([kk, v]) => '<option value="' + kk + '"' + (kk === k ? ' selected' : '') + '>' + v + '</option>').join('') + '</select>'
+            + '<button class="btn" title="Retirer">✕</button></div>').join('') + '<button class="btn text-xs" data-add>+ palier</button>';
+        box.querySelectorAll('.tier .btn').forEach(b => b.onclick = () => { b.parentElement.remove(); });
+        box.querySelector('[data-add]').onclick = () => { const cur = readTiers(id); cur.push([cur.length ? cur[cur.length - 1][0] * 2 : 1, 'booster']); tierRows(id, cur); };
+    }
+    const readTiers = (id) => [...$(id).querySelectorAll('.tier')].map(r => [+r.querySelector('input').value, r.querySelector('select').value]);
+    async function loadGain() {
+        const j = await api('/admin/api/tcg/config');
+        gcfg = j.config; KINDS = j.kinds;
+        document.querySelectorAll('#tab-gain select.kind').forEach(sel => {
+            sel.innerHTML = (sel.classList.contains('none') ? '<option value="">Rien</option>' : '') + Object.entries(KINDS).map(([k, v]) => '<option value="' + k + '">' + v + '</option>').join('');
+        });
+        document.querySelectorAll('#tab-gain [data-c]').forEach(i => {
+            const v = getp(gcfg, i.dataset.c);
+            if (i.type === 'checkbox') i.checked = !!v; else i.value = v == null ? '' : v;
+        });
+        tierRows('tiers-gifts', gcfg.gifts); tierRows('tiers-bits', gcfg.bits);
+        $('rewardState').textContent = gcfg.reward.reward_id ? 'Récompense créée sur Twitch.' : "Pas encore créée sur Twitch : coche « Active » et enregistre.";
+        $('hist').innerHTML = j.history.length ? '<table class="w-full">' + j.history.map(h => '<tr class="border-t border-slate-800"><td class="py-1">' + esc(h.owner_name) + '</td><td>' + esc(h.name)
+            + '</td><td class="text-slate-400">' + esc(h.source) + '</td><td class="text-slate-400 text-right">' + new Date(h.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+            + (h.opened_at ? ' · ouvert' : '') + '</td></tr>').join('') + '</table>' : '<p class="text-slate-500">Aucun booster gagné pour le moment.</p>';
+    }
+    $('btnSaveCfg').onclick = async () => {
+        document.querySelectorAll('#tab-gain [data-c]').forEach(i => setp(gcfg, i.dataset.c, i.type === 'checkbox' ? i.checked : (i.type === 'number' ? +i.value : i.value)));
+        gcfg.gifts = readTiers('tiers-gifts'); gcfg.bits = readTiers('tiers-bits');
+        const j = await send('PUT', '/admin/api/tcg/config', { config: gcfg });
+        await loadGain();
+        alert('Réglages enregistrés.' + (j.twitch ? '\nTwitch : ' + j.twitch.message : ''));
+    };
+    $('btnDrop').onclick = async () => { const j = await send('POST', '/admin/api/tcg/drop'); alert('Drop lancé : « ' + j.card + ' » (' + j.rarity + ').'); };
+    $('btnGiveB').onclick = async () => {
+        const name = $('gName').value.trim(); if (!name) return;
+        const j = await send('POST', '/admin/api/tcg/give-booster', { username: name, kind: $('gKind').value, count: +$('gCount').value || 1 });
+        $('gName').value = ''; loadGain(); alert(j.given + ' booster(s) offert(s) à ' + j.owner + '.');
     };
     loadOverview().then(loadCards);
     </script>

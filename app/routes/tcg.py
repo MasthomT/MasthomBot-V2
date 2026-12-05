@@ -140,3 +140,89 @@ async def admin_upload(file: UploadFile = File(...)):
     with open(os.path.join(UPLOAD_DIR, name), "wb") as f:
         f.write(data)
     return {"url": f"/static/tcg/uploads/{name}"}
+
+
+# ─────────────── boosters (site + overlay) ───────────────
+from app.services import tcg_boosters as B  # noqa: E402
+
+
+@public_router.get("/api/tcg/me")
+async def api_me(identity: ViewerIdentity = Depends(require_viewer)):
+    return {"boosters": await B.list_boosters(identity.user_id), "hidden": await B.hidden_cards(identity.user_id),
+            "kinds": {k: v["name"] for k, v in B.KINDS.items()}}
+
+
+@public_router.post("/api/tcg/boosters/{booster_id}/open")
+async def api_open(booster_id: int, identity: ViewerIdentity = Depends(require_viewer)):
+    try:
+        res = await B.open_booster(identity.user_id, booster_id)
+    except ValueError as e:
+        _err(e)
+    return {**res, "cards": [_public(c, ("serial", "owner")) for c in res["cards"]]}
+
+
+@public_router.post("/api/tcg/hidden/{copy_id}/reveal")
+async def api_reveal(copy_id: int, identity: ViewerIdentity = Depends(require_viewer)):
+    try:
+        return {"card": _public(await B.reveal(identity.user_id, copy_id), ("serial", "owner"))}
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.get("/api/tcg/overlay")
+async def api_overlay():
+    return B.overlay_state()
+
+
+@public_router.get("/overlay/tcg", response_class=HTMLResponse)
+async def overlay_page(request: Request):
+    return templates.TemplateResponse(request=request, name="overlays/tcg_overlay.html",
+                                      headers={"Cache-Control": "no-store, no-cache, must-revalidate"})
+
+
+@admin_router.get("/admin/api/tcg/config")
+async def admin_config():
+    return {"config": await B.get_config(), "kinds": {k: v["name"] for k, v in B.KINDS.items()}, "history": await B.history(60)}
+
+
+class ConfigPayload(BaseModel):
+    config: dict
+
+
+@admin_router.put("/admin/api/tcg/config")
+async def admin_config_save(payload: ConfigPayload):
+    try:
+        cfg = B.clean_config(payload.config, await B.get_config())
+    except (ValueError, TypeError) as e:
+        _err(e)
+    await B.save_config(cfg)
+    twitch = await B.push_reward() if (cfg["reward"]["enabled"] or cfg["reward"]["reward_id"]) else None
+    return {"config": await B.get_config(), "twitch": twitch}
+
+
+class BoosterGift(BaseModel):
+    username: str
+    kind: str
+    count: int = 1
+
+
+@admin_router.post("/admin/api/tcg/give-booster")
+async def admin_give_booster(payload: BoosterGift):
+    from app.core.database import get_db_connection
+    async with get_db_connection() as db:
+        v = await (await db.execute("SELECT twitch_id, username FROM viewers WHERE lower(username) = $1",
+                                    (payload.username.strip().lstrip("@").lower(),))).fetchone()
+    if not v:
+        raise HTTPException(status_code=400, detail=f"Viewer « {payload.username} » inconnu du bot.")
+    n = await B.grant_booster(v["twitch_id"], v["username"], payload.kind, "cadeau du streamer", max(1, min(50, payload.count)))
+    if not n:
+        raise HTTPException(status_code=400, detail="Booster inconnu.")
+    return {"given": n, "owner": v["username"]}
+
+
+@admin_router.post("/admin/api/tcg/drop")
+async def admin_drop_now():
+    d = await B.start_drop()
+    if not d:
+        raise HTTPException(status_code=400, detail="Aucune carte publiée avec des exemplaires libres.")
+    return {"card": d["card"]["title"], "rarity": d["card"]["rarity"]}

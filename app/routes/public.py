@@ -162,6 +162,18 @@ async def api_public_commands():
             "access": c.get("min_role") or "viewer",
             "description": c.get("description") or resp.get("text") or "",
         })
+    try:   # commandes du TCG (gérées par le bot, réglées dans l'admin › Cartes)
+        from app.services import tcg_boosters
+        tcfg = await tcg_boosters.get_config()
+        if tcfg["drop"]["enabled"]:
+            result.append({"trigger": "!" + ("DropTCG" if tcfg["drop"]["command"] == "droptcg" else tcfg["drop"]["command"]), "category": "Cartes TCG", "access": "viewer",
+                           "description": f"Attrape la carte qui apparaît à l'écran pendant le live (toutes les {tcfg['drop']['interval_min']} min) : le premier qui tape la commande la gagne !"})
+        result.append({"trigger": "!" + tcfg["open_command"], "category": "Cartes TCG", "access": "viewer",
+                       "description": "Ouvre ton plus ancien booster à l'écran, devant tout le t'chat (pendant le live). Tes boosters s'ouvrent aussi sur la page Cartes."})
+        result.append({"trigger": "!moment", "category": "Cartes TCG", "access": "mod",
+                       "description": "Propose un moment fort du live comme carte Moment du TCG (validée ensuite par le streamer)."})
+    except Exception:
+        pass
     return result
 
 # ==========================================

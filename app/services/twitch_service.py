@@ -232,6 +232,13 @@ class MasthbotTwitch(ChatCommandsMixin, TimersMixin, commands.Bot):
                 await bomb_service.on_chat(message.author.name, message.author.display_name or message.author.name, content_clean)
             except Exception as e:
                 logger.error(f"❌ [BOMBE] !coupe : {e}")
+        try:   # TCG : !DropTCG, !ouvrir, cartes des viewers d'un raid
+            from app.services import tcg_boosters
+            if await tcg_boosters.on_chat(str(message.author.id), message.author.name,
+                                          message.author.display_name or message.author.name, content_lower, message.channel):
+                return
+        except Exception as e:
+            logger.error(f"❌ [TCG] T'chat : {e}")
         username = message.author.name.lower()
         display_name = message.author.display_name or message.author.name
         config = await self.get_db_config()

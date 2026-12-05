@@ -312,4 +312,9 @@ async def handle_redemption(event: dict) -> bool:
     await _resolve_redemption(redemption_id, reward_id, ok=True)
     msg = (cfg["win_message"] or "").replace("{user}", user_name).replace("{title}", cfg["title"])
     await _say(msg)
+    try:   # TCG : First / Deuz / Troiz gagnent un booster
+        from app.services import tcg_boosters
+        await tcg_boosters.on_podium(position, user_id, user_name)
+    except Exception as e:
+        logger.error(f"❌ [TCG] Booster du podium : {e}")
     return True

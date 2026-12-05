@@ -79,5 +79,76 @@
     return el;
   }
 
-  window.TCG = { render, tilt, RARITIES: RAR, TYPES };
+  // ── Booster Fel-X : sachet noir brillant, Félix (chat noir aux yeux verts) au centre ──
+  const KINDS = { booster: 'Booster', xl: 'Booster XL', premium: 'Premium', deluxe: 'Deluxe', ultimate: 'Ultimate' };
+  const CAT = '<svg class="tcgb-cat" viewBox="0 0 200 170"><defs>'
+    + '<radialGradient id="tcgEye" cx="50%" cy="45%" r="55%"><stop offset="0" stop-color="#e8ffe9"/><stop offset=".35" stop-color="#8dffad"/><stop offset="1" stop-color="#1fae5a"/></radialGradient>'
+    + '<linearGradient id="tcgFur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2d36"/><stop offset="1" stop-color="#07080b"/></linearGradient></defs>'
+    + '<path d="M28 18 L70 52 Q100 40 130 52 L172 18 Q182 70 172 104 Q160 150 100 158 Q40 150 28 104 Q18 70 28 18 Z" fill="url(#tcgFur)" stroke="#3a3f4c" stroke-width="1.5"/>'
+    + '<path d="M36 30 L62 52 L42 62 Z M164 30 L138 52 L158 62 Z" fill="#3b2230" opacity=".8"/>'
+    + '<g class="eye"><path d="M52 92 Q72 70 92 92 Q72 108 52 92 Z" fill="url(#tcgEye)"/><ellipse cx="72" cy="91" rx="3.6" ry="11" fill="#04140a"/><circle cx="78" cy="85" r="2.6" fill="#fff"/></g>'
+    + '<g class="eye"><path d="M108 92 Q128 70 148 92 Q128 108 108 92 Z" fill="url(#tcgEye)"/><ellipse cx="128" cy="91" rx="3.6" ry="11" fill="#04140a"/><circle cx="134" cy="85" r="2.6" fill="#fff"/></g>'
+    + '<path d="M94 116 L106 116 L100 123 Z" fill="#ff9fc2"/><path d="M100 123 Q94 131 86 128 M100 123 Q106 131 114 128" stroke="#4a4f5c" stroke-width="2" fill="none" stroke-linecap="round"/>'
+    + '<path d="M60 118 L22 112 M60 124 L24 128 M140 118 L178 112 M140 124 L176 128" stroke="#9aa3b5" stroke-width="1.2" opacity=".55" stroke-linecap="round"/>'
+    + '</svg>';
+  function booster(kind, opts) {
+    opts = opts || {};
+    const k = KINDS[kind] ? kind : 'booster';
+    const el = document.createElement('div');
+    el.className = 'tcgb k-' + k;
+    if (opts.width) el.style.setProperty('--w', opts.width + 'px');
+    el.innerHTML = '<div class="tcgb-pack"><div class="tcgb-body"><div class="tcgb-rays"></div><div class="tcgb-frame"></div>' + CAT
+      + '<div class="tcgb-logo"><b>FEL-X</b><small>TRADING CARD GAME</small></div>'
+      + '<div class="tcgb-count">5 CARTES</div><div class="tcgb-kind">' + KINDS[k] + '</div>'
+      + '<div class="tcgb-sheen"></div><div class="tcgb-shine"></div>'
+      + (opts.tearable ? '<div class="tcgb-tear"></div><div class="tcgb-cut"></div>' : '') + '</div></div>';
+    if (opts.tilt !== false) tilt(el);
+    return el;
+  }
+
+  // Ouverture : glisser le doigt / la souris le long de la ligne de découpe (en haut du sachet)
+  function tearable(el, onOpen) {
+    let start = null, best = 0, done = false;
+    const cut = el.querySelector('.tcgb-cut');
+    const pos = (e) => { const b = el.getBoundingClientRect(); return { x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height }; };
+    el.addEventListener('pointerdown', (e) => { if (done) return; start = pos(e); best = 0; el.setPointerCapture(e.pointerId); });
+    el.addEventListener('pointermove', (e) => {
+      if (!start || done) return;
+      const p = pos(e), d = Math.abs(p.x - start.x);
+      best = Math.max(best, d);
+      if (cut) { cut.style.left = (Math.min(start.x, p.x) * 100) + '%'; cut.style.width = (best * 100) + '%'; }
+      if (best > .62) { done = true; el.classList.add('shake'); if (cut) cut.style.cssText += ';left:0;width:100%'; setTimeout(() => onOpen && onOpen(), 380); }
+    });
+    const up = () => { if (!done && cut) { cut.style.width = '0'; } start = null; };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  }
+
+  const RCOL = { base: '#b4b2a9', commune: '#6fd08c', rare: '#5cb2ff', epique: '#b88cff', legendaire: '#ffd25a', unique: '#ff8ad8' };
+  function back(width) {
+    const el = document.createElement('div');
+    el.className = 'tcg-back'; if (width) el.style.setProperty('--w', width + 'px');
+    el.innerHTML = '<div>' + CAT.replace('class="tcgb-cat"', '') + '<b>FEL-X</b><span class="shine"></span></div>';
+    return el;
+  }
+  // Carte face cachée qui se retourne : card = carte à montrer (ou null tant qu'elle n'est pas connue)
+  function flipCard(card, opts) {
+    opts = opts || {};
+    const w = opts.width || 230;
+    const el = document.createElement('div');
+    el.className = 'tcgf'; el.style.setProperty('--w', w + 'px');
+    el.innerHTML = '<div class="tcgf-in"><div class="tcgf-back"></div><div class="tcgf-front"></div></div>';
+    el.querySelector('.tcgf-back').appendChild(back(w));
+    el.setCard = (c) => { card = c; const f = el.querySelector('.tcgf-front'); f.innerHTML = ''; f.appendChild(render(c, { width: w, tilt: false })); };
+    el.flip = () => {
+      if (!card || el.classList.contains('flipped')) return;
+      el.style.setProperty('--rc', RCOL[card.rarity] || '#fff');
+      el.classList.add('flipped');
+      if (['epique', 'legendaire', 'unique'].includes(card.rarity)) setTimeout(() => el.classList.add('reveal-glow'), 380);
+      setTimeout(() => tilt(el.querySelector('.tcgf-front .tcg')), 800);
+    };
+    if (card) el.setCard(card);
+    return el;
+  }
+
+  window.TCG = { render, tilt, booster, tearable, back, flipCard, RARITIES: RAR, TYPES, KINDS, RCOL };
 })();

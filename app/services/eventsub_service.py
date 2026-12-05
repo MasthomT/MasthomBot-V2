@@ -305,6 +305,11 @@ async def eventsub_routine():
                                     await viewer_repo.add_experience(user_id, user_name, xp, "SUB", f"Abonnement Tier {tier}")
                                     await log_stream_event("sub", user_name, {"tier": tier, "xp": xp, "is_gift": False})
                                     credits_service.log_event("subscribers", user_name, str(cumulative_months))
+                                    try:
+                                        from app.services import tcg_boosters
+                                        await tcg_boosters.on_sub(user_id, user_name, tier)
+                                    except Exception as e:
+                                        logger.error(f"❌ [TCG] Booster du sub : {e}")
                                 else:
                                     # Sub OFFERT : le destinataire n'apparaît PAS dans "dernier sub"
                                     # (le donateur est géré par channel.subscription.gift). On l'ajoute
@@ -330,6 +335,11 @@ async def eventsub_routine():
                                     credits_service.log_event("gifters", user_name, f"{count} Subs offerts")
                                     await viewer_repo.add_experience(user_id, user_name, total_xp, "SUBGIFT", f"Offre {count} Subs Tier {tier}")
                                     await log_stream_event("subgift", user_name, {"count": count, "tier": tier, "xp": total_xp})
+                                    try:
+                                        from app.services import tcg_boosters
+                                        await tcg_boosters.on_gift(user_id, user_name, count)
+                                    except Exception as e:
+                                        logger.error(f"❌ [TCG] Booster des subs offerts : {e}")
 
                             elif sub_type == "channel.raid" and str(event.get("from_broadcaster_user_id")) == str(broadcaster_id):
                                 pass  # raid SORTANT : géré par les automatisations (rien à compter comme raid reçu)
@@ -349,6 +359,11 @@ async def eventsub_routine():
                                     await viewer_repo.add_experience(raider_id, raider_name, total_xp, "RAID", f"Raid de {v_count} personnes")
                                 await log_stream_event("raid", raider_name, {"viewers": v_count, "xp": total_xp})
                                 credits_service.log_event("raiders", raider_name, f"{v_count} Viewers")
+                                try:
+                                    from app.services import tcg_boosters
+                                    await tcg_boosters.on_raid(raider_id, raider_name, v_count)
+                                except Exception as e:
+                                    logger.error(f"❌ [TCG] Cartes du raid : {e}")
 
                             elif sub_type == "channel.cheer":
                                 is_anon = event.get("is_anonymous", False)
@@ -364,6 +379,11 @@ async def eventsub_routine():
                                 if not is_anon and user_id:
                                     await update_viewer_stat(user_id, user_name, "bits_count", bits, increment=True)
                                     await viewer_repo.add_experience(user_id, user_name, total_xp, "CHEER", f"Don de {bits} bits")
+                                    try:
+                                        from app.services import tcg_boosters
+                                        await tcg_boosters.on_bits(user_id, user_name, bits)
+                                    except Exception as e:
+                                        logger.error(f"❌ [TCG] Booster des bits : {e}")
 
                                 await log_stream_event("cheer", user_name, {"bits": bits, "xp_gained": total_xp})
                                 credits_service.log_event("bits", user_name, f"{bits} Bits")
@@ -391,6 +411,13 @@ async def eventsub_routine():
                                     await aura_service.handle_redemption(event)
                                 except Exception as e:
                                     logger.error(f"❌ [AURA] Récompense : {e}")
+
+                                # Récompense « booster du jour » du TCG
+                                try:
+                                    from app.services import tcg_boosters
+                                    await tcg_boosters.handle_redemption(event)
+                                except Exception as e:
+                                    logger.error(f"❌ [TCG] Récompense booster : {e}")
 
                                 # Récompenses du podium First / Deuz / Troiz : gérées par le bot
                                 try:

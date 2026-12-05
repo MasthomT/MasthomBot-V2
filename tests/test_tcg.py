@@ -27,3 +27,52 @@ def test_power_bounds_and_rarity_bonus():
 def test_copies_match_spec():
     assert T.COPIES == {"base": 1000, "commune": 500, "rare": 100, "epique": 50, "legendaire": 10, "unique": 1}
     assert round(sum(r[3] for r in T.RARITIES), 1) == 100.0
+
+
+# ── boosters ──
+import random
+
+from app.services import tcg_boosters as B
+
+
+def test_booster_guarantees():
+    assert B.booster_slots("booster") == ["base"] * 5
+    assert B.booster_slots("xl")[-1] == "rare"
+    assert B.booster_slots("deluxe")[-2:] == ["rare", "epique"]           # la meilleure arrive en dernier
+    assert B.booster_slots("ultimate")[-1] == "legendaire"
+    rng = random.Random(1)
+    for m in ("rare", "epique", "legendaire"):
+        assert all(B.ORDER.index(B.pick_rarity(m, rng)) >= B.ORDER.index(m) for _ in range(500))
+
+
+def test_rarity_chances_follow_spec():
+    rng = random.Random(7)
+    n = 200_000
+    draws = [B.pick_rarity("base", rng) for _ in range(n)]
+    assert abs(draws.count("base") / n - .566) < .01 and abs(draws.count("rare") / n - .10) < .01
+
+
+def test_exhausted_cards_leave_the_draw():
+    pool = {r: [] for r in B.ORDER}
+    pool["legendaire"] = [[1, 1]]
+    pool["epique"] = [[2, 5]]
+    assert B._take(pool, "legendaire") == 1
+    assert B._take(pool, "legendaire") == 2          # plus de légendaire libre : on descend d'un cran
+    assert B._take({r: [] for r in B.ORDER}, "base") is None
+
+
+def test_tier_kind():
+    tiers = [[100, "booster"], [500, "xl"], [1000, "premium"]]
+    assert B.tier_kind(tiers, 50) == "" and B.tier_kind(tiers, 100) == "booster" and B.tier_kind(tiers, 999) == "xl"
+
+
+def test_clean_config():
+    cfg = B.clean_config({"podium": {"1": "ultimate", "2": "nimp", "3": ""}, "drop": {"command": "!DropTCG", "interval_min": 1},
+                          "bits": [[500, "xl"], [100, "booster"], [200, "faux"]]}, B.DEFAULT_CONFIG)
+    assert cfg["podium"] == {"1": "ultimate", "2": "", "3": ""}
+    assert cfg["drop"]["command"] == "droptcg" and cfg["drop"]["interval_min"] == 2
+    assert cfg["bits"] == [[100, "booster"], [500, "xl"]]
+
+
+def test_raid_split():
+    assert divmod(40, B.CARDS_PER_BOOSTER) == (8, 0) and divmod(12, B.CARDS_PER_BOOSTER) == (2, 2)

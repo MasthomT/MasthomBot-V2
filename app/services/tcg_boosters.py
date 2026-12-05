@@ -1,0 +1,518 @@
+"""TCG Fel-X : boosters, tirages, gains (récompense du jour, podium, subs, bits, raids), drops et ouvertures à l'écran.
+
+- Un booster gagné va dans l'inventaire du viewer (tcg_boosters) ; il l'ouvre sur fel-x.icu ou avec !ouvrir pendant le live.
+- Les cartes « à découvrir » (raids, drops) sont des exemplaires non révélés (tcg_copies.revealed = FALSE).
+- Tirage : chaque carte suit les chances de rareté ; un booster garantit une rareté minimale sur certaines cartes.
+  Une carte dont tous les exemplaires sont distribués ne sort plus ; si toute une rareté est épuisée, on descend d'un cran.
+"""
+import asyncio
+import json
+import logging
+import random
+import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import aiohttp
+
+from app.core.config import settings
+from app.core.database import get_db_connection
+from app.services import tcg_service as T
+
+logger = logging.getLogger("masthbot.tcg")
+PARIS = ZoneInfo("Europe/Paris")
+
+# Boosters : 5 cartes, raretés minimales garanties (une par carte, du plus haut au plus bas)
+KINDS = {
+    "booster":  {"name": "Booster",          "guarantee": []},
+    "xl":       {"name": "Booster XL",       "guarantee": ["rare"]},
+    "premium":  {"name": "Booster Premium",  "guarantee": ["epique"]},
+    "deluxe":   {"name": "Booster Deluxe",   "guarantee": ["epique", "rare"]},
+    "ultimate": {"name": "Booster Ultimate", "guarantee": ["legendaire"]},
+}
+CARDS_PER_BOOSTER = 5
+ORDER = T.RARITY_KEYS                      # base → unique
+CHANCE = {r[0]: r[3] for r in T.RARITIES}
+
+DEFAULT_CONFIG = {
+    "reward": {"enabled": False, "reward_id": "", "title": "Ouvrir un booster Fel-X", "cost": 2000, "kind": "booster",
+               "prompt": "Un booster de 5 cartes du TCG Fel-X par jour ! Ouvre-le sur fel-x.icu ou avec !ouvrir pendant le live."},
+    "podium": {"1": "premium", "2": "xl", "3": "booster"},
+    "sub": {"t1": "xl", "t2": "premium", "t3": "deluxe"},
+    "gifts": [[1, "booster"], [5, "premium"], [10, "deluxe"], [20, "ultimate"]],      # [à partir de N subs offerts, booster]
+    "bits": [[100, "booster"], [500, "xl"], [1000, "premium"], [5000, "deluxe"], [10000, "ultimate"]],
+    "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
+    "drop": {"enabled": True, "interval_min": 20, "window_sec": 60, "command": "droptcg"},
+    "open_command": "ouvrir",
+}
+
+_lock = asyncio.Lock()          # tirages / attributions de numéros de série
+_ready = False
+
+
+# ─────────────────────────── tables & réglages ───────────────────────────
+async def ensure_tables():
+    global _ready
+    if _ready:
+        return
+    await T.ensure_tables()
+    async with get_db_connection() as db:
+        await db.execute("ALTER TABLE tcg_copies ADD COLUMN IF NOT EXISTS revealed BOOLEAN NOT NULL DEFAULT TRUE")
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS tcg_boosters (
+                id SERIAL PRIMARY KEY,
+                owner_id TEXT NOT NULL,
+                owner_name TEXT NOT NULL DEFAULT '',
+                kind TEXT NOT NULL DEFAULT 'booster',
+                source TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                opened_at TIMESTAMPTZ,
+                cards TEXT NOT NULL DEFAULT '[]'
+            )""")
+        await db.execute("CREATE INDEX IF NOT EXISTS tcg_boosters_owner ON tcg_boosters (owner_id, opened_at)")
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_config (id INTEGER PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}')")
+        await db.execute("INSERT INTO tcg_config (id, data) VALUES (1, '{}') ON CONFLICT (id) DO NOTHING")
+    _ready = True
+
+
+async def get_config() -> dict:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        row = await (await db.execute("SELECT data FROM tcg_config WHERE id = 1")).fetchone()
+    try:
+        saved = json.loads(row["data"] or "{}")
+    except Exception:
+        saved = {}
+    cfg = json.loads(json.dumps(DEFAULT_CONFIG))
+    for k, v in saved.items():
+        if isinstance(cfg.get(k), dict) and isinstance(v, dict):
+            cfg[k].update(v)
+        else:
+            cfg[k] = v
+    return cfg
+
+
+def clean_config(new: dict, current: dict) -> dict:
+    cfg = json.loads(json.dumps(current))
+    kind = lambda v: v if v in KINDS else ""          # "" = rien
+    if isinstance(new.get("reward"), dict):
+        r = new["reward"]
+        cfg["reward"].update({
+            "enabled": bool(r.get("enabled")), "kind": kind(r.get("kind")) or "booster",
+            "title": str(r.get("title") or cfg["reward"]["title"]).strip()[:45],
+            "cost": max(1, min(1_000_000, int(r.get("cost") or 1))), "prompt": str(r.get("prompt") or "").strip()[:200]})
+    if isinstance(new.get("podium"), dict):
+        cfg["podium"] = {p: kind(new["podium"].get(p)) for p in ("1", "2", "3")}
+    if isinstance(new.get("sub"), dict):
+        cfg["sub"] = {t: kind(new["sub"].get(t)) for t in ("t1", "t2", "t3")}
+    for key in ("gifts", "bits"):
+        if isinstance(new.get(key), list):
+            tiers = [[max(1, int(a)), kind(b)] for a, b in new[key] if kind(b)]
+            cfg[key] = sorted({a: [a, b] for a, b in tiers}.values())
+    if isinstance(new.get("raid"), dict):
+        r = new["raid"]
+        cfg["raid"] = {"enabled": bool(r.get("enabled")), "raider_card_per_viewer": bool(r.get("raider_card_per_viewer")),
+                       "viewer_cards": max(0, min(10, int(r.get("viewer_cards") or 0))), "window_min": max(1, min(30, int(r.get("window_min") or 5)))}
+    if isinstance(new.get("drop"), dict):
+        d = new["drop"]
+        cmd = str(d.get("command") or "droptcg").strip().lstrip("!").lower()
+        cfg["drop"] = {"enabled": bool(d.get("enabled")), "interval_min": max(2, min(240, int(d.get("interval_min") or 20))),
+                       "window_sec": max(10, min(600, int(d.get("window_sec") or 60))), "command": cmd[:25] or "droptcg"}
+    if new.get("open_command"):
+        cfg["open_command"] = str(new["open_command"]).strip().lstrip("!").lower()[:25] or "ouvrir"
+    return cfg
+
+
+async def save_config(cfg: dict):
+    async with get_db_connection() as db:
+        await db.execute("UPDATE tcg_config SET data = $1 WHERE id = 1", (json.dumps(cfg, ensure_ascii=False),))
+
+
+# ─────────────────────────── tirage ───────────────────────────
+def pick_rarity(minimum: str = "base", rng=random) -> str:
+    allowed = ORDER[ORDER.index(minimum):]
+    total = sum(CHANCE[r] for r in allowed)
+    x = rng.random() * total
+    for r in allowed:
+        x -= CHANCE[r]
+        if x < 0:
+            return r
+    return allowed[-1]
+
+
+def booster_slots(kind: str) -> list:
+    """Rareté minimale de chacune des 5 cartes (les garanties en dernier : la meilleure carte arrive à la fin)."""
+    g = KINDS[kind]["guarantee"]
+    return ["base"] * (CARDS_PER_BOOSTER - len(g)) + list(reversed(g))
+
+
+async def _pool(db) -> dict:
+    """Cartes publiées ayant encore des exemplaires libres, par rareté : {rareté: [(id, libres)]}."""
+    cur = await db.execute("SELECT c.id, c.rarity, (SELECT count(*) FROM tcg_copies k WHERE k.card_id = c.id) AS minted "
+                           "FROM tcg_cards c WHERE c.status = 'published'")
+    pool = {r: [] for r in ORDER}
+    for row in await cur.fetchall():
+        free = T.COPIES.get(row["rarity"], 0) - row["minted"]
+        if free > 0 and row["rarity"] in pool:
+            pool[row["rarity"]].append([row["id"], free])
+    return pool
+
+
+def _take(pool: dict, rarity: str, rng=random):
+    """Prend une carte de cette rareté (ou en dessous si épuisée). Renvoie l'id ou None."""
+    for r in reversed(ORDER[:ORDER.index(rarity) + 1]):
+        cands = [c for c in pool[r] if c[1] > 0]
+        if cands:
+            c = rng.choice(cands)
+            c[1] -= 1
+            return c[0]
+    return None
+
+
+async def _mint(db, card_id: int, owner_id: str, owner_name: str, source: str, revealed: bool) -> int:
+    cur = await db.execute("SELECT serial FROM tcg_copies WHERE card_id = $1", (card_id,))
+    used = {r["serial"] for r in await cur.fetchall()}
+    card_max = T.COPIES[(await (await db.execute("SELECT rarity FROM tcg_cards WHERE id = $1", (card_id,))).fetchone())["rarity"]]
+    serial = next(n for n in range(1, card_max + 1) if n not in used)
+    cur = await db.execute("INSERT INTO tcg_copies (card_id, serial, owner_id, owner_name, source, revealed) "
+                           "VALUES ($1, $2, $3, $4, $5, $6) RETURNING id", (card_id, serial, owner_id, owner_name, source[:30], revealed))
+    return (await cur.fetchone())["id"]
+
+
+async def draw_cards(owner_id: str, owner_name: str, minimums: list, source: str, revealed: bool) -> list:
+    """Tire une carte par rareté minimale et crée les exemplaires. Renvoie les copy_id."""
+    async with _lock:
+        async with get_db_connection() as db:
+            pool = await _pool(db)
+            ids = []
+            for m in minimums:
+                card_id = _take(pool, pick_rarity(m))
+                if card_id is None:
+                    break
+                ids.append(await _mint(db, card_id, owner_id, owner_name, source, revealed))
+    if len(ids) < len(minimums):
+        logger.warning(f"⚠️ [TCG] Plus assez de cartes libres : {len(ids)}/{len(minimums)} tirées pour {owner_name}.")
+    return ids
+
+
+async def copies_by_id(copy_ids: list) -> list:
+    if not copy_ids:
+        return []
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT k.id AS copy_id, k.serial, k.owner_name AS owner, k.revealed, k.obtained_at, c.* "
+                               "FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id WHERE k.id = ANY($1::int[])", (list(copy_ids),))
+        rows = {r["copy_id"]: T.row_to_card(r) for r in await cur.fetchall()}
+    return [rows[i] for i in copy_ids if i in rows]
+
+
+# ─────────────────────────── boosters ───────────────────────────
+async def grant_booster(owner_id: str, owner_name: str, kind: str, source: str, count: int = 1) -> int:
+    if kind not in KINDS or not owner_id or count <= 0:
+        return 0
+    await ensure_tables()
+    async with get_db_connection() as db:
+        for _ in range(count):
+            await db.execute("INSERT INTO tcg_boosters (owner_id, owner_name, kind, source) VALUES ($1, $2, $3, $4)",
+                             (str(owner_id), owner_name, kind, source[:40]))
+    logger.info(f"🎁 [TCG] {owner_name} gagne {count} × {KINDS[kind]['name']} ({source}).")
+    return count
+
+
+async def grant_hidden_cards(owner_id: str, owner_name: str, count: int, source: str) -> int:
+    """Cartes « à découvrir » (raids, drops) : tirées tout de suite, révélées par le viewer sur le site."""
+    if count <= 0 or not owner_id:
+        return 0
+    await ensure_tables()
+    return len(await draw_cards(str(owner_id), owner_name, ["base"] * count, source, revealed=False))
+
+
+async def list_boosters(owner_id: str, opened: bool = False) -> list:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT id, kind, source, created_at FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS "
+                               + ("NOT NULL" if opened else "NULL") + " ORDER BY created_at", (str(owner_id),))
+        return [{"id": r["id"], "kind": r["kind"], "name": KINDS.get(r["kind"], {}).get("name", r["kind"]), "source": r["source"],
+                 "created_at": r["created_at"].isoformat()} for r in await cur.fetchall()]
+
+
+async def open_booster(owner_id: str, booster_id: int | None = None) -> dict:
+    """Ouvre un booster du viewer (le plus ancien si aucun n'est précisé) : tire les 5 cartes."""
+    await ensure_tables()
+    async with get_db_connection() as db:
+        if booster_id:
+            cur = await db.execute("SELECT * FROM tcg_boosters WHERE id = $1 AND owner_id = $2", (int(booster_id), str(owner_id)))
+        else:
+            cur = await db.execute("SELECT * FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL ORDER BY created_at LIMIT 1", (str(owner_id),))
+        b = await cur.fetchone()
+        if not b:
+            raise ValueError("Aucun booster à ouvrir.")
+        if b["opened_at"]:
+            raise ValueError("Ce booster est déjà ouvert.")
+        cur = await db.execute("UPDATE tcg_boosters SET opened_at = now() WHERE id = $1 AND opened_at IS NULL RETURNING id", (b["id"],))
+        if not await cur.fetchone():
+            raise ValueError("Ce booster est déjà ouvert.")
+    ids = await draw_cards(str(owner_id), b["owner_name"], booster_slots(b["kind"]), f"booster {b['kind']}", revealed=True)
+    if not ids:
+        async with get_db_connection() as db:       # rien à tirer (aucune carte publiée) : le booster reste fermé
+            await db.execute("UPDATE tcg_boosters SET opened_at = NULL WHERE id = $1", (b["id"],))
+        raise ValueError("Aucune carte disponible pour le moment.")
+    async with get_db_connection() as db:
+        await db.execute("UPDATE tcg_boosters SET cards = $1 WHERE id = $2", (json.dumps(ids), b["id"]))
+    return {"booster": {"id": b["id"], "kind": b["kind"], "name": KINDS[b["kind"]]["name"]}, "owner": b["owner_name"],
+            "cards": await copies_by_id(ids)}
+
+
+async def hidden_cards(owner_id: str) -> list:
+    """Cartes à découvrir : on ne renvoie que leur origine (le contenu reste caché jusqu'à la révélation)."""
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT id, source, obtained_at FROM tcg_copies WHERE owner_id = $1 AND NOT revealed ORDER BY obtained_at", (str(owner_id),))
+        return [{"copy_id": r["id"], "source": r["source"], "obtained_at": r["obtained_at"].isoformat()} for r in await cur.fetchall()]
+
+
+async def reveal(owner_id: str, copy_id: int) -> dict:
+    async with get_db_connection() as db:
+        cur = await db.execute("UPDATE tcg_copies SET revealed = TRUE WHERE id = $1 AND owner_id = $2 AND NOT revealed RETURNING id",
+                               (int(copy_id), str(owner_id)))
+        if not await cur.fetchone():
+            raise ValueError("Carte introuvable ou déjà découverte.")
+    return (await copies_by_id([int(copy_id)]))[0]
+
+
+async def history(limit: int = 100) -> list:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT id, owner_name, kind, source, created_at, opened_at FROM tcg_boosters ORDER BY id DESC LIMIT $1", (limit,))
+        return [{**dict(r), "created_at": r["created_at"].isoformat(), "opened_at": r["opened_at"].isoformat() if r["opened_at"] else None,
+                 "name": KINDS.get(r["kind"], {}).get("name", r["kind"])} for r in await cur.fetchall()]
+
+
+# ─────────────────────────── gains ───────────────────────────
+def tier_kind(tiers: list, amount: int) -> str:
+    """[[seuil, booster], …] → le booster du plus haut seuil atteint ("" si aucun)."""
+    best = ""
+    for threshold, kind in sorted(tiers):
+        if amount >= threshold:
+            best = kind
+    return best
+
+
+async def on_podium(position: int, user_id: str, user_name: str):
+    kind = (await get_config())["podium"].get(str(position))
+    if kind:
+        await grant_booster(user_id, user_name, kind, f"podium {position}")
+        await _say(f"🃏 @{user_name} gagne un {KINDS[kind]['name']} ! Ouvre-le sur fel-x.icu/cartes ou tape !{(await get_config())['open_command']} pendant le live.")
+
+
+async def on_sub(user_id: str, user_name: str, tier: str):
+    kind = (await get_config())["sub"].get(f"t{tier}")
+    if kind:
+        await grant_booster(user_id, user_name, kind, f"sub tier {tier}")
+
+
+async def on_gift(user_id: str, user_name: str, count: int):
+    kind = tier_kind((await get_config())["gifts"], count)
+    if kind:
+        await grant_booster(user_id, user_name, kind, f"{count} subs offerts")
+
+
+async def on_bits(user_id: str, user_name: str, bits: int):
+    kind = tier_kind((await get_config())["bits"], bits)
+    if kind:
+        await grant_booster(user_id, user_name, kind, f"{bits} bits")
+
+
+_raid = {"until": 0.0, "raider": "", "cards": 3}
+_seen_chatters: set = set()          # viewers qui ont déjà parlé (pour repérer les nouveaux venus du raid)
+_raid_rewarded: set = set()
+
+
+async def on_raid(raider_id: str, raider_name: str, viewers: int):
+    cfg = (await get_config())["raid"]
+    if not cfg["enabled"]:
+        return
+    if cfg["raider_card_per_viewer"] and viewers > 0:
+        boosters, rest = divmod(viewers, CARDS_PER_BOOSTER)      # 12 viewers = 2 boosters + 2 cartes
+        await grant_booster(raider_id, raider_name, "booster", f"raid de {viewers}", boosters)
+        await grant_hidden_cards(raider_id, raider_name, rest, f"raid de {viewers}")
+        parts = ([f"{boosters} booster{'s' if boosters > 1 else ''}"] if boosters else []) + ([f"{rest} carte{'s' if rest > 1 else ''} à découvrir"] if rest else [])
+        await _say(f"🃏 Merci pour le raid @{raider_name} ! Tu gagnes {' + '.join(parts)} du TCG Fel-X (fel-x.icu/cartes).")
+    if cfg["viewer_cards"]:
+        _raid.update(until=time.time() + cfg["window_min"] * 60, raider=raider_name, cards=cfg["viewer_cards"])
+        _raid_rewarded.clear()
+
+
+async def on_chat(user_id: str, name: str, display: str, content_lower: str, channel) -> bool:
+    """Appelé pour chaque message du t'chat. True si le message était une commande TCG traitée ici."""
+    uid = str(user_id)
+    try:
+        if time.time() < _raid["until"] and uid not in _seen_chatters and uid not in _raid_rewarded \
+                and name.lower() != settings.TWITCH_CHANNEL.replace("#", "").lower():
+            _raid_rewarded.add(uid)
+            n = await grant_hidden_cards(uid, display, _raid["cards"], f"raid de {_raid['raider']}")
+            if n:
+                await _say(f"🃏 Bienvenue @{display} ! Tu repars avec {n} cartes à découvrir sur fel-x.icu/cartes.")
+    except Exception as e:
+        logger.error(f"❌ [TCG] Cartes du raid : {e}")
+    _seen_chatters.add(uid)
+
+    if not content_lower.startswith("!"):
+        return False
+    word = content_lower.split(" ", 1)[0][1:]
+    cfg = await get_config()
+    if word == cfg["drop"]["command"]:
+        await catch_drop(uid, display)
+        return True
+    if word == cfg["open_command"]:
+        await open_on_stream(uid, display)
+        return True
+    return False
+
+
+# ─────────────────────────── récompense « booster du jour » ───────────────────────────
+def _today() -> str:
+    return datetime.now(PARIS).strftime("%Y-%m-%d")
+
+
+async def handle_redemption(event: dict) -> bool:
+    cfg = (await get_config())["reward"]
+    reward = event.get("reward") or {}
+    if not cfg["reward_id"] or reward.get("id") != cfg["reward_id"]:
+        return False
+    uid, name = str(event.get("user_id") or ""), event.get("user_name") or "?"
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT 1 FROM tcg_boosters WHERE owner_id = $1 AND source = 'récompense du jour' "
+                               "AND (created_at AT TIME ZONE 'Europe/Paris')::date = $2::date", (uid, _today()))
+        already = await cur.fetchone()
+    from app.services import podium_service as P
+    if already:
+        await P._resolve_redemption(event.get("id") or "", cfg["reward_id"], ok=False)
+        await _say(f"@{name} tu as déjà eu ton booster aujourd'hui : reviens demain ! (points remboursés)")
+        return True
+    await grant_booster(uid, name, cfg["kind"], "récompense du jour")
+    await P._resolve_redemption(event.get("id") or "", cfg["reward_id"], ok=True)
+    await _say(f"🃏 @{name} reçoit son {KINDS[cfg['kind']]['name']} du jour ! Ouvre-le sur fel-x.icu/cartes ou tape !{(await get_config())['open_command']}.")
+    return True
+
+
+async def push_reward() -> dict:
+    """Crée (ou met à jour) la récompense de points de chaîne sur Twitch."""
+    from app.services import podium_service as P
+    full = await get_config()
+    cfg = full["reward"]
+    _, _, broadcaster = P._creds()
+    body = {"title": cfg["title"], "cost": int(cfg["cost"]), "prompt": cfg["prompt"], "is_enabled": bool(cfg["enabled"]),
+            "background_color": "#1B1F2E", "is_max_per_user_per_stream_enabled": True, "max_per_user_per_stream": 1,
+            "should_redemptions_skip_request_queue": False}
+    if cfg["reward_id"]:
+        status, data = await P._helix("PATCH", "/channel_points/custom_rewards", {"broadcaster_id": broadcaster, "id": cfg["reward_id"]}, body)
+        if status == 404:
+            cfg["reward_id"] = ""
+    if not cfg["reward_id"]:
+        status, data = await P._helix("POST", "/channel_points/custom_rewards", {"broadcaster_id": broadcaster}, body)
+        if status == 200 and data.get("data"):
+            cfg["reward_id"] = data["data"][0]["id"]
+            await save_config(full)
+    ok = status == 200
+    return {"ok": ok, "message": "Récompense à jour sur Twitch." if ok else (data.get("message") or f"Erreur {status}")}
+
+
+# ─────────────────────────── drops & ouvertures à l'écran ───────────────────────────
+overlay = {"drop": None, "opening": None, "queue": [], "seq": 0}
+
+
+async def _is_live() -> bool:
+    from app.core import settings_cache
+    try:
+        row = await settings_cache.get_settings()
+        return bool(row and row["personal_last_live_id"])
+    except Exception:
+        return False
+
+
+async def start_drop() -> dict | None:
+    """Fait apparaître une carte à l'écran ; le premier qui tape la commande la gagne."""
+    cfg = (await get_config())["drop"]
+    async with _lock:
+        async with get_db_connection() as db:
+            card_id = _take(await _pool(db), pick_rarity())
+    if card_id is None:
+        return None
+    card = await T.get_card(card_id)
+    overlay["seq"] += 1
+    overlay["drop"] = {"id": overlay["seq"], "card": card, "until": time.time() + cfg["window_sec"], "winner": None,
+                       "command": "DropTCG" if cfg["command"] == "droptcg" else cfg["command"]}
+    await _say(f"🃏 Une carte {T.RARITIES[ORDER.index(card['rarity'])][1]} vient d'apparaître ! Le premier qui tape !{cfg['command']} la gagne ({cfg['window_sec']} s).")
+    return overlay["drop"]
+
+
+async def catch_drop(user_id: str, display: str):
+    d = overlay["drop"]
+    if not d or d["winner"] or time.time() > d["until"]:
+        return
+    d["winner"] = display          # réservé tout de suite : un seul gagnant même si plusieurs tapent en même temps
+    try:
+        async with _lock:
+            async with get_db_connection() as db:
+                pool = await _pool(db)
+                if not any(c[0] == d["card"]["id"] for c in pool.get(d["card"]["rarity"], [])):
+                    raise ValueError("carte épuisée entre-temps")
+                await _mint(db, d["card"]["id"], user_id, display, "drop", revealed=True)
+    except Exception as e:
+        logger.error(f"❌ [TCG] Drop : {e}")
+        d["winner"] = None
+        return
+    d["until"] = time.time() + 8           # le gagnant reste affiché quelques secondes
+    await _say(f"🎉 @{display} attrape « {d['card']['title']} » ({T.RARITIES[ORDER.index(d['card']['rarity'])][1]}) ! Elle est dans sa collection sur fel-x.icu/cartes.")
+
+
+async def open_on_stream(user_id: str, display: str):
+    if not await _is_live():
+        return
+    try:
+        res = await open_booster(user_id)
+    except ValueError:
+        await _say(f"@{display} tu n'as aucun booster à ouvrir. Ils se gagnent avec la récompense du jour, le podium, les subs et les bits !")
+        return
+    overlay["seq"] += 1
+    overlay["queue"].append({"id": overlay["seq"], **res})
+
+
+def overlay_state() -> dict:
+    now = time.time()
+    d = overlay["drop"]
+    if d and now > d["until"]:
+        overlay["drop"] = d = None
+    op = overlay["opening"]
+    if (not op or now > op["until"]) and overlay["queue"]:
+        nxt = overlay["queue"].pop(0)
+        overlay["opening"] = op = {**nxt, "until": now + 16}
+    elif op and now > op["until"]:
+        overlay["opening"] = op = None
+    drop = None
+    if d:   # la carte reste face cachée à l'écran tant qu'elle n'est pas gagnée (seule sa rareté se voit)
+        drop = {"id": d["id"], "rarity": d["card"]["rarity"], "left": max(0, round(d["until"] - now)), "winner": d["winner"], "command": d.get("command", "DropTCG"),
+                "card": d["card"] if d["winner"] else None}
+    return {"drop": drop, "opening": op and {k: op[k] for k in ("id", "booster", "owner", "cards")}}
+
+
+async def drop_routine():
+    """Pendant le live : une carte apparaît toutes les N minutes."""
+    await asyncio.sleep(90)
+    last = time.time()
+    while True:
+        await asyncio.sleep(30)
+        try:
+            cfg = (await get_config())["drop"]
+            if not cfg["enabled"] or not await _is_live():
+                last = time.time()
+                continue
+            if time.time() - last >= cfg["interval_min"] * 60:
+                last = time.time()
+                await start_drop()
+        except Exception as e:
+            logger.error(f"❌ [TCG] Drop automatique : {e}")
+
+
+async def _say(message: str):
+    from app.services import podium_service as P
+    await P._say(message)

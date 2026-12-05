@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>TCG Fel-X — overlay</title>
+<link rel="stylesheet" href="/static/tcg/tcg-card.css">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; font-family: 'Kanit', sans-serif; color: #fff; }
+  /* drop : une carte face cachée qui rayonne de sa rareté, à droite de l'écran */
+  #drop { position: absolute; right: 36px; top: 110px; width: 270px; transform: translateX(140%); transition: transform .8s cubic-bezier(.2,.9,.3,1.15);
+          display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  #drop.on { transform: translateX(0); }
+  #drop .halo { position: absolute; inset: -60px; border-radius: 50%; background: radial-gradient(circle, var(--rc) 0%, transparent 65%); opacity: .45; animation: pulse 1.6s ease-in-out infinite alternate; z-index: -1; }
+  @keyframes pulse { to { opacity: .8; transform: scale(1.08); } }
+  #drop .tcgf { animation: float 3s ease-in-out infinite alternate; }
+  @keyframes float { to { transform: translateY(-14px) rotate(1.5deg); } }
+  .banner { font-weight: 800; font-size: 32px; letter-spacing: 1px; padding: 10px 26px; border-radius: 16px; background: #0b0d16e6;
+            box-shadow: 0 0 0 2px var(--rc, #fff), 0 10px 30px #000a; text-align: center; white-space: nowrap; }
+  .banner b { color: var(--rc, #7dffa8); }
+  #drop .banner { font-size: 24px; white-space: normal; width: 270px; box-sizing: border-box; padding: 10px 14px; }
+  .banner small { display: block; font-size: 20px; font-weight: 600; color: #cfd6e4; }
+  /* ouverture d'un booster au centre */
+  #open { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; opacity: 0; transition: opacity .6s; }
+  #open.on { opacity: 1; }
+  #open .veil { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, #0b0d16cc 0%, #0b0d1600 70%); z-index: -1; }
+  #open .packz { transition: transform .6s ease-in, opacity .6s; }
+  #open .packz.gone { transform: translateY(500px) scale(.5); opacity: 0; }
+  #open .hand { display: flex; gap: 22px; }
+  #open .hand .tcgf { animation: deal .6s cubic-bezier(.2,.9,.3,1.2) backwards; }
+  @keyframes deal { from { transform: translateY(300px) scale(.3); opacity: 0; } }
+</style>
+</head>
+<body>
+<div id="drop"><div class="halo"></div><div class="slot"></div><div class="banner"></div></div>
+<div id="open"><div class="veil"></div><div class="banner"></div><div class="packz"></div><div class="hand"></div></div>
+<script src="/static/tcg/tcg-card.js"></script>
+<script>
+  const RN = { base: 'Base', commune: 'Commune', rare: 'Rare', epique: 'Épique', legendaire: 'Légendaire', unique: '1 of 1' };
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let dropId = null, dropCard = null, openId = null;
+
+  function showDrop(d) {
+    const box = $('#drop');
+    if (!d) { box.classList.remove('on'); dropId = null; return; }
+    box.style.setProperty('--rc', TCG.RCOL[d.rarity]);
+    if (d.id !== dropId) {
+      dropId = d.id; box.querySelector('.slot').innerHTML = '';
+      dropCard = TCG.flipCard(null, { width: 230 }); box.querySelector('.slot').appendChild(dropCard);
+      requestAnimationFrame(() => box.classList.add('on'));
+    }
+    if (d.winner && d.card && !dropCard.classList.contains('flipped')) { dropCard.setCard(d.card); dropCard.flip(); }
+    box.querySelector('.banner').innerHTML = d.winner
+      ? 'Attrapée par <b>' + esc(d.winner) + '</b> !<small>' + esc(d.card ? d.card.title : '') + '</small>'
+      : 'Carte <b>' + RN[d.rarity] + '</b> sauvage !<small>Tape <b>!' + esc(d.command) + '</b> — ' + d.left + ' s</small>';
+  }
+
+  function showOpening(o) {
+    const box = $('#open');
+    if (!o) { box.classList.remove('on'); openId = null; return; }
+    if (o.id === openId) return;
+    openId = o.id;
+    const packz = box.querySelector('.packz'), hand = box.querySelector('.hand');
+    packz.className = 'packz'; packz.innerHTML = ''; hand.innerHTML = '';
+    box.querySelector('.banner').innerHTML = '<b>' + esc(o.owner) + '</b> ouvre un ' + esc(o.booster.name);
+    const pack = TCG.booster(o.booster.kind, { width: 300, tilt: false }); packz.appendChild(pack);
+    box.classList.add('on');
+    setTimeout(() => pack.classList.add('shake'), 1200);
+    setTimeout(() => { pack.classList.add('opened'); }, 1800);
+    setTimeout(() => packz.classList.add('gone'), 2300);
+    setTimeout(() => {
+      packz.innerHTML = '';
+      const flips = o.cards.map((c, i) => { const f = TCG.flipCard(c, { width: 230 }); f.style.animationDelay = (i * .12) + 's'; hand.appendChild(f); return f; });
+      flips.forEach((f, i) => setTimeout(() => f.flip(), 1200 + i * 1100));    // la plus rare se retourne en dernier
+    }, 2900);
+  }
+
+  async function poll() {
+    try {
+      const s = await fetch('/api/tcg/overlay?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json());
+      showDrop(s.drop); showOpening(s.opening);
+    } catch (e) {}
+  }
+  poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

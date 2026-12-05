@@ -94,3 +94,74 @@
 /* exemplaire pas encore possédé (collection) */
 .tcg.locked .tcg-face { filter: grayscale(1) brightness(.45); }
 .tcg.locked .tcg-holo, .tcg.locked .tcg-spark { display: none; }
+
+/* ───────────── Booster Fel-X (chat noir) ───────────── */
+.tcgb { --w: 230px; --k: #c9d1dc; --k2: #6d7685; --mx: 50%; --my: 50%; --o: 0;
+        width: var(--w); aspect-ratio: 5 / 8; position: relative; transform-style: preserve-3d; font-family: 'Kanit', sans-serif;
+        transition: transform .5s cubic-bezier(.2, .8, .2, 1); user-select: none; -webkit-user-select: none; touch-action: none; }
+.tcgb.live { transition: transform .06s linear; }
+.tcgb.k-xl { --k: #5cb2ff; --k2: #1a4f8f; }
+.tcgb.k-premium { --k: #b88cff; --k2: #4b2a9a; }
+.tcgb.k-deluxe { --k: #ff9ad8; --k2: #8a2a6a; }
+.tcgb.k-ultimate { --k: #ffd25a; --k2: #8a5a08; }
+/* bords dentelés (soudure du sachet) en haut et en bas */
+.tcgb-pack { position: absolute; inset: 0; filter: drop-shadow(0 calc(var(--w) * .06) calc(var(--w) * .1) #000c) drop-shadow(0 0 calc(var(--w) * .08) color-mix(in srgb, var(--k) 45%, transparent));
+             -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--w) * .06) 51% repeat-x,
+                           conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(var(--w) * .06) 51% repeat-x;
+             mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--w) * .06) 51% repeat-x,
+                   conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(var(--w) * .06) 51% repeat-x; }
+.tcgb-body { position: absolute; inset: 0; overflow: hidden;
+             background: radial-gradient(90% 55% at 50% 42%, #1b2a22 0%, #0b0d12 60%, #050507 100%); }
+/* métal des bandes soudées */
+.tcgb-body::before, .tcgb-body::after { content: ''; position: absolute; left: 0; right: 0; height: 7%;
+  background: linear-gradient(90deg, var(--k2), var(--k) 30%, #fff 50%, var(--k) 70%, var(--k2)); opacity: .9; }
+.tcgb-body::before { top: 0; } .tcgb-body::after { bottom: 0; }
+.tcgb-frame { position: absolute; inset: 9% 6%; border-radius: calc(var(--w) * .04); box-shadow: 0 0 0 1px color-mix(in srgb, var(--k) 70%, transparent) inset, 0 0 0 4px #0000, 0 0 0 5px color-mix(in srgb, var(--k) 30%, transparent); }
+.tcgb-rays { position: absolute; inset: -20%; background: repeating-conic-gradient(from 0deg at 50% 46%, #ffffff08 0 6deg, transparent 6deg 12deg); animation: tcgb-rot 40s linear infinite; }
+@keyframes tcgb-rot { to { transform: rotate(360deg); } }
+.tcgb-cat { position: absolute; left: 50%; top: 40%; width: 74%; transform: translate(-50%, -50%); filter: drop-shadow(0 0 calc(var(--w) * .05) #7dffa833); }
+.tcgb-cat .eye { animation: tcgb-blink 6s infinite; transform-origin: center; transform-box: fill-box; }
+@keyframes tcgb-blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+.tcgb-logo { position: absolute; left: 0; right: 0; top: 66%; text-align: center; }
+.tcgb-logo b { display: block; font-weight: 800; font-size: calc(var(--w) * .15); letter-spacing: .06em; line-height: 1;
+  background: linear-gradient(180deg, #fff 0%, var(--k) 55%, var(--k2) 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 0 #0008) drop-shadow(0 0 calc(var(--w) * .03) color-mix(in srgb, var(--k) 60%, transparent)); }
+.tcgb-logo small { display: block; margin-top: .35em; font-size: calc(var(--w) * .045); letter-spacing: .32em; color: #cfd6e4; font-weight: 600; }
+.tcgb-kind { position: absolute; left: 50%; bottom: 10.5%; transform: translateX(-50%); white-space: nowrap; font-weight: 800; letter-spacing: .14em;
+  text-transform: uppercase; font-size: calc(var(--w) * .052); padding: .3em 1.1em; border-radius: 99px; color: #0b0d12;
+  background: linear-gradient(90deg, var(--k2), var(--k) 25%, #fff 50%, var(--k) 75%, var(--k2)); background-size: 200% 100%; animation: tcgb-ribbon 4s linear infinite; }
+@keyframes tcgb-ribbon { to { background-position: -200% 0; } }
+.tcgb-count { position: absolute; right: 9%; top: 11%; font-size: calc(var(--w) * .045); font-weight: 800; color: var(--k); letter-spacing: .1em; }
+.tcgb-sheen { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color-dodge; opacity: calc(.25 + var(--o) * .55);
+  background: linear-gradient(115deg, transparent 30%, #ff3cac55 40%, #ffd23c55 46%, #3cffa155 52%, #3cc9ff55 58%, transparent 70%);
+  background-size: 260% 260%; background-position: var(--mx) var(--my); }
+.tcgb-shine { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 40%, #ffffff40 50%, transparent 60%);
+  background-size: 300% 100%; animation: tcgb-shine 3.5s ease-in-out infinite; }
+@keyframes tcgb-shine { 0% { background-position: 130% 0; } 60%, 100% { background-position: -130% 0; } }
+.tcgb.k-ultimate .tcgb-frame { box-shadow: 0 0 0 1.5px var(--k) inset, 0 0 calc(var(--w) * .06) color-mix(in srgb, var(--k) 50%, transparent) inset; }
+/* ligne de découpe (ouverture au doigt / à la souris) */
+.tcgb-tear { position: absolute; left: 0; right: 0; top: 7%; height: 2px; background: repeating-linear-gradient(90deg, #fff9 0 6px, transparent 6px 11px); opacity: .7; }
+.tcgb-cut { position: absolute; left: 0; top: calc(7% - 1px); height: 4px; width: 0; background: linear-gradient(90deg, #fff, var(--k)); box-shadow: 0 0 10px var(--k); border-radius: 2px; }
+.tcgb.opened .tcgb-flap { transform: translate(30%, -160%) rotate(28deg); opacity: 0; }
+.tcgb-flap { position: absolute; left: 0; right: 0; top: 0; height: 8%; transition: transform .7s cubic-bezier(.3, .7, .2, 1), opacity .7s; z-index: 2; }
+.tcgb.shake { animation: tcgb-shake .45s ease-in-out; }
+@keyframes tcgb-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-3deg) scale(1.02); } 75% { transform: rotate(3deg) scale(1.02); } }
+
+/* ───────────── Dos de carte & retournement ───────────── */
+.tcgf { --w: 230px; width: var(--w); aspect-ratio: 63 / 88; position: relative; perspective: 1100px; cursor: pointer; }
+.tcgf-in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .75s cubic-bezier(.3, .7, .2, 1.1); }
+.tcgf.flipped .tcgf-in { transform: rotateY(180deg); }
+.tcgf-back, .tcgf-front { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.tcgf-front { transform: rotateY(180deg); }
+.tcgf-front .tcg { --w: inherit; }
+.tcg-back { position: absolute; inset: 0; border-radius: calc(var(--w) * .07); overflow: hidden; padding: calc(var(--w) * .03);
+            background: linear-gradient(150deg, #f2d27a, #8a6414 45%, #f2d27a); box-shadow: 0 calc(var(--w) * .05) calc(var(--w) * .12) #000a; }
+.tcg-back > div { position: relative; height: 100%; border-radius: calc(var(--w) * .05); overflow: hidden;
+                  background: radial-gradient(80% 55% at 50% 45%, #1b2a22, #07080b 70%); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.tcg-back > div::before { content: ''; position: absolute; inset: 6%; border-radius: calc(var(--w) * .04); box-shadow: 0 0 0 1px #f2d27a66 inset; }
+.tcg-back svg { width: 64%; }
+.tcg-back b { margin-top: 4%; font-weight: 800; letter-spacing: .2em; font-size: calc(var(--w) * .085); color: #f2d27a; text-shadow: 0 0 calc(var(--w) * .04) #f2d27a66; }
+.tcg-back .shine { position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, #ffffff30 50%, transparent 60%); background-size: 300% 100%; animation: tcgb-shine 4s ease-in-out infinite; }
+/* lueur de la rareté au moment où la carte se révèle */
+.tcgf.reveal-glow { animation: tcg-reveal 1.1s ease-out; }
+@keyframes tcg-reveal { 0% { filter: brightness(2.6) drop-shadow(0 0 40px var(--rc, #fff)); transform: scale(1.08); } 100% { filter: none; transform: none; } }
