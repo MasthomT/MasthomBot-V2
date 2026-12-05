@@ -9,7 +9,7 @@
     legendaire: { name: 'Légendaire' },
     unique:     { name: '1 of 1' },
   };
-  const TYPES = { viewer: 'Viewer', clip: 'Clip', clipper: 'Clipper', streamer: 'Streamer', moment: 'Moment' };
+  const TYPES = { viewer: 'Viewer', moderateur: 'Modérateur', clip: 'Clip', clipper: 'Clipper', streamer: 'Streamer', moment: 'Moment' };
   // une forme de gemme par rareté
   const GEM = {
     base: '<circle cx="12" cy="12" r="6.5"/>',
@@ -21,6 +21,7 @@
   };
   const PH = {   // illustration de secours si la carte n'a pas d'image
     viewer: '<circle cx="12" cy="8.5" r="4.2"/><path d="M4 21 Q4 13.5 12 13.5 Q20 13.5 20 21 Z"/>',
+    moderateur: '<path d="M12 2.5 L20 5.5 V11.5 C20 16.5 16.5 20 12 21.5 C7.5 20 4 16.5 4 11.5 V5.5 Z"/><path d="M8.5 12 L11 14.5 L15.8 9.5" fill="none" stroke="#0c0d16" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
     clip: '<rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M10 9 L15.5 12 L10 15 Z" fill="#0c0d16"/>',
     clipper: '<circle cx="7" cy="17" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><circle cx="17" cy="17" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><path d="M9 14.5 L19 3 M15 14.5 L5 3" stroke="#fff" stroke-width="2" stroke-linecap="round"/>',
     streamer: '<path d="M3 17 L4.5 7 L9 11.5 L12 4.5 L15 11.5 L19.5 7 L21 17 Z"/><rect x="3" y="18.3" width="18" height="2.4" rx="1"/>',

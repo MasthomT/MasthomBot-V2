@@ -34,7 +34,8 @@ RARITIES = [
 ]
 RARITY_KEYS = [r[0] for r in RARITIES]
 COPIES = {r[0]: r[2] for r in RARITIES}
-TYPES = ["viewer", "clip", "clipper", "streamer", "moment"]
+TYPES = ["viewer", "moderateur", "clip", "clipper", "streamer", "moment"]
+PEOPLE = ("viewer", "moderateur")   # cartes d'une personne du t'chat (un modo a une carte Modérateur)
 STATUSES = ["draft", "published", "proposed", "rejected", "retired"]
 # Part des cartes d'un type (du meilleur au moins bon) pour chaque rareté calculée.
 # « 1 of 1 » n'est jamais attribuée automatiquement : seulement à la main (et à la carte Streamer).
@@ -357,7 +358,8 @@ async def _viewer_cards(session, bid: str) -> list:
         hours = round((v["watchtime"] or 0) / 3600)   # watchtime en secondes
         acc = fr_date(u.get("created_at")) if u.get("created_at") else ""
         cards.append(dict(
-            type="viewer", ref=k, title=u.get("display_name") or v["username"], subtitle=role,
+            type="moderateur" if roles[k] == "mod" else "viewer", ref=k, title=u.get("display_name") or v["username"],
+            subtitle="Modo de la chaîne" if roles[k] == "mod" else role,
             image=u.get("profile_image_url", ""),
             info=[["Follow", duration_label(v["_fdays"]) if v["_fdate"] else "—"], ["Sub", f"{subm} mois" if subm else "non"]],
             flavor=(f"Follow depuis le {fr_date(v['_fdate'])}." if v["_fdate"] else "") + (f" Compte créé le {acc}." if acc else "")
@@ -367,9 +369,18 @@ async def _viewer_cards(session, bid: str) -> list:
     return cards
 
 
+async def _retype_people(db, cards: list):
+    """Un viewer devenu modo (ou l'inverse) : sa carte change de type, tant que personne n'en a d'exemplaire."""
+    for c in cards:
+        await db.execute(
+            "UPDATE tcg_cards SET type = $1 WHERE ref = $2 AND type IN ('viewer', 'moderateur') AND type <> $1 "
+            "AND NOT EXISTS (SELECT 1 FROM tcg_copies x WHERE x.card_id = tcg_cards.id) "
+            "AND NOT EXISTS (SELECT 1 FROM tcg_cards o WHERE o.type = $1 AND o.ref = $2)", (c["type"], c["ref"]))
+
+
 async def _prune_viewers(db, keep: set) -> int:
     """Retire les brouillons Viewer qui ne remplissent plus les conditions (jamais parlé, plus follower…)."""
-    cur = await db.execute("SELECT id, ref FROM tcg_cards WHERE type = 'viewer' AND status = 'draft' AND NOT edited "
+    cur = await db.execute("SELECT id, ref FROM tcg_cards WHERE type IN ('viewer', 'moderateur') AND status = 'draft' AND NOT edited "
                            "AND NOT EXISTS (SELECT 1 FROM tcg_copies c WHERE c.card_id = tcg_cards.id)")
     gone = [r["id"] for r in await cur.fetchall() if r["ref"] not in keep]
     for i in gone:
@@ -387,17 +398,18 @@ async def sync_viewers() -> dict:
         cards = await _viewer_cards(s, bid)
     counts = {"new": 0, "updated": 0, "frozen": 0}
     async with get_db_connection() as db:
+        await _retype_people(db, cards)
         locked = await _locked_rarities(db)
-        auto_pub = (await (await db.execute("SELECT count(*) AS n FROM tcg_cards WHERE type = 'viewer' AND status = 'published'")).fetchone())["n"] > 0
+        auto_pub = (await (await db.execute("SELECT count(*) AS n FROM tcg_cards WHERE type IN ('viewer', 'moderateur') AND status = 'published'")).fetchone())["n"] > 0
         for c in cards:
-            if ("viewer", c["ref"]) in locked:
-                lr = locked[("viewer", c["ref"])]
+            if (c["type"], c["ref"]) in locked:
+                lr = locked[(c["type"], c["ref"])]
                 c["attack"] += BONUS[lr] - BONUS[c["rarity"]]; c["defense"] += BONUS[lr] - BONUS[c["rarity"]]
                 c["rarity"] = lr
             res = await _upsert(db, c)
             counts[res] += 1
             if res == "new" and auto_pub:       # les cartes Viewer sont déjà en circulation : la nouvelle sort direct
-                await db.execute("UPDATE tcg_cards SET status = 'published', published_at = now() WHERE type = 'viewer' AND ref = $1", (c["ref"],))
+                await db.execute("UPDATE tcg_cards SET status = 'published', published_at = now() WHERE type = $1 AND ref = $2", (c["type"], c["ref"]))
         counts["removed"] = await _prune_viewers(db, {c["ref"] for c in cards})
     if counts["new"]:
         logger.info(f"🃏 [TCG] Cartes Viewer : {counts}")
@@ -436,7 +448,7 @@ async def on_chatter(user_id: str, name: str):
     try:
         if _viewer_refs is None:
             async with get_db_connection() as db:
-                _viewer_refs = {r["ref"] for r in await (await db.execute("SELECT ref FROM tcg_cards WHERE type = 'viewer'")).fetchall()}
+                _viewer_refs = {r["ref"] for r in await (await db.execute("SELECT ref FROM tcg_cards WHERE type IN ('viewer', 'moderateur')")).fetchall()}
         if uid in _viewer_refs:
             return
         async with aiohttp.ClientSession() as s:
@@ -561,6 +573,7 @@ async def sync_all() -> dict:
 
         counts = {"new": 0, "updated": 0, "frozen": 0}
         async with get_db_connection() as db:
+            await _retype_people(db, viewer_cards)
             locked = await _locked_rarities(db)
             for c in cards:
                 if (c["type"], c["ref"]) in locked:     # rareté fixée : l'attaque/défense suit la vraie rareté
