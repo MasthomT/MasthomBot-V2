@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cartes (TCG) - MasthomBot</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/tcg/tcg-card.css">
+    <link rel="stylesheet" href="/static/scrollbar.css">
+    <style>
+        body { background-color: #0f172a; color: #e2e8f0; }
+        .panel { background: #1e293b; border: 1px solid #334155; }
+        .inp { background: #0f172a; border: 1px solid #334155; color: #f1f5f9; border-radius: .6rem; padding: .45rem .7rem; font-size: .85rem; width: 100%; }
+        .inp:focus { border-color: #6366f1; outline: none; }
+        .lbl { font-size: 10px; font-weight: 900; letter-spacing: .15em; text-transform: uppercase; color: #64748b; display: block; margin-bottom: .25rem; }
+        .btn { padding: .45rem .9rem; border-radius: .6rem; font-size: .8rem; font-weight: 700; background: #334155; }
+        .btn:hover { background: #475569; }
+        .btn-main { background: #4f46e5; } .btn-main:hover { background: #6366f1; }
+        .btn-red { background: #7f1d1d; } .btn-red:hover { background: #991b1b; }
+        .tab { padding: .55rem 1rem; border-radius: .7rem; font-weight: 800; font-size: .85rem; color: #94a3b8; cursor: pointer; }
+        .tab.on { background: #4f46e520; color: #a5b4fc; border: 1px solid #6366f155; }
+        .cell { position: relative; cursor: pointer; }
+        .cell .st { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); z-index: 5; font-size: 10px; font-weight: 900; letter-spacing: .1em;
+                    text-transform: uppercase; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+        .st-draft { background: #334155; color: #cbd5e1; } .st-published { background: #065f46; color: #6ee7b7; }
+        .st-proposed { background: #78350f; color: #fcd34d; } .st-rejected, .st-retired { background: #450a0a; color: #fca5a5; }
+        #drawer { transition: transform .25s ease; }
+        #drawer.closed { transform: translateX(105%); }
+    </style>
+</head>
+<body class="font-sans antialiased flex min-h-screen">
+    {% include 'admin/sidebar.html' %}
+    <main class="flex-1 p-6 lg:p-8 overflow-x-hidden">
+        <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
+            <div>
+                <h1 class="text-3xl font-black text-white"><i class="fas fa-layer-group text-indigo-400 mr-2"></i>Cartes (TCG)</h1>
+                <p class="text-slate-400 text-sm mt-1">Les cartes sont tirées de la chaîne. Un <b>brouillon</b> suit les chiffres à chaque synchronisation ; une carte <b>publiée</b> est figée et visible sur fel-x.icu.</p>
+            </div>
+            <div class="flex flex-wrap gap-2 items-center">
+                <span id="syncInfo" class="text-xs text-slate-400"></span>
+                <button class="btn" id="btnSync"><i class="fas fa-rotate mr-1"></i>Synchroniser</button>
+                <button class="btn" id="btnNew"><i class="fas fa-plus mr-1"></i>Nouvelle carte</button>
+                <button class="btn btn-main" id="btnPublish"><i class="fas fa-paper-plane mr-1"></i>Publier les brouillons</button>
+            </div>
+        </div>
+
+        <div id="stats" class="grid grid-cols-2 md:grid-cols-6 gap-3 mb-6"></div>
+
+        <div class="flex gap-2 mb-4">
+            <div class="tab on" data-tab="cat">Catalogue</div>
+            <div class="tab" data-tab="prop">Propositions <span id="propN" class="ml-1 text-amber-300"></span></div>
+        </div>
+
+        <section id="tab-cat">
+            <div class="panel rounded-2xl p-4 mb-5 grid grid-cols-2 md:grid-cols-5 gap-3">
+                <div><label class="lbl">Recherche</label><input class="inp" id="fq" placeholder="titre, pseudo…"></div>
+                <div><label class="lbl">Type</label><select class="inp" id="ftype"><option value="">Tous</option></select></div>
+                <div><label class="lbl">Rareté</label><select class="inp" id="frar"><option value="">Toutes</option></select></div>
+                <div><label class="lbl">Statut</label><select class="inp" id="fst"><option value="">Tous</option><option value="draft">Brouillon</option><option value="published">Publiée</option><option value="retired">Retirée</option><option value="rejected">Refusée</option></select></div>
+                <div class="flex items-end text-xs text-slate-400" id="fcount"></div>
+            </div>
+            <div id="grid" class="flex flex-wrap gap-x-5 gap-y-7 justify-center"></div>
+            <div class="text-center mt-6"><button class="btn hidden" id="btnMore">Voir plus</button></div>
+        </section>
+
+        <section id="tab-prop" class="hidden">
+            <p class="text-slate-400 text-sm mb-4">Les modérateurs proposent un moment dans le t'chat avec <code class="text-indigo-300">!moment Le raid des 200</code>. Tu choisis sa rareté, ajoutes une image si tu veux, puis valides.</p>
+            <div id="props" class="space-y-3"></div>
+        </section>
+    </main>
+
+    <!-- Éditeur d'une carte -->
+    <aside id="drawer" class="closed fixed top-0 right-0 h-full w-full max-w-3xl bg-slate-900 border-l border-slate-700 z-50 overflow-y-auto custom-scrollbar">
+        <div class="flex items-center justify-between px-6 py-4 border-b border-slate-700 sticky top-0 bg-slate-900 z-10">
+            <h2 class="text-lg font-black text-white" id="dTitle">Carte</h2>
+            <button class="btn" id="dClose"><i class="fas fa-xmark"></i></button>
+        </div>
+        <div class="p-6 grid md:grid-cols-[280px_1fr] gap-6">
+            <div>
+                <div id="preview" class="flex justify-center"></div>
+                <p class="text-[11px] text-slate-500 mt-3 text-center" id="dMeta"></p>
+            </div>
+            <div class="space-y-3" id="form"></div>
+        </div>
+        <div class="px-6 pb-8">
+            <h3 class="text-sm font-black text-white mb-2"><i class="fas fa-clone mr-1 text-indigo-400"></i>Exemplaires distribués</h3>
+            <div class="flex gap-2 mb-3"><input class="inp" id="giveName" placeholder="pseudo du viewer"><button class="btn btn-main whitespace-nowrap" id="btnGive">Donner un exemplaire</button></div>
+            <div id="copies" class="text-sm"></div>
+        </div>
+    </aside>
+
+    <script src="/static/tcg/tcg-card.js"></script>
+    <script>
+    const $ = (id) => document.getElementById(id);
+    const RAR = [], STATUS = { draft: 'Brouillon', published: 'Publiée', proposed: 'Proposée', rejected: 'Refusée', retired: 'Retirée' };
+    let all = [], shown = 60, cur = null;
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    async function api(url, opts) {
+        const r = await fetch(url, opts);
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { alert(j.detail || ('Erreur ' + r.status)); throw new Error(j.detail); }
+        return j;
+    }
+    const send = (method, url, body) => api(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+    async function loadOverview() {
+        const o = await api('/admin/api/tcg/overview');
+        if (!RAR.length) {
+            o.rarities.forEach(r => RAR.push({ key: r[0], name: r[1], copies: r[2], chance: r[3] }));
+            RAR.forEach(r => $('frar').insertAdjacentHTML('beforeend', '<option value="' + r.key + '">' + r.name + '</option>'));
+            Object.entries(TCG.TYPES).forEach(([k, v]) => $('ftype').insertAdjacentHTML('beforeend', '<option value="' + k + '">' + v + '</option>'));
+        }
+        const by = (f) => o.rows.filter(f).reduce((n, r) => n + r.n, 0);
+        const tile = (label, val, cls) => '<div class="panel rounded-xl p-3"><div class="lbl">' + label + '</div><div class="text-2xl font-black ' + (cls || 'text-white') + '">' + val + '</div></div>';
+        $('stats').innerHTML = tile('Cartes', by(() => true)) + tile('Publiées', by(r => r.status === 'published'), 'text-emerald-300')
+            + tile('Brouillons', by(r => r.status === 'draft')) + tile('Propositions', by(r => r.status === 'proposed'), 'text-amber-300')
+            + tile('Exemplaires donnés', o.copies, 'text-indigo-300') + tile('Légendaires + 1 of 1', by(r => ['legendaire', 'unique'].includes(r.rarity)), 'text-yellow-300');
+        const s = o.sync;
+        $('syncInfo').textContent = s.running ? '⏳ ' + s.step : s.error ? '⚠️ ' + s.error : s.last ? 'Dernière synchro : ' + new Date(s.last).toLocaleString('fr-FR') : '';
+        $('propN').textContent = by(r => r.status === 'proposed') || '';
+        return s;
+    }
+
+    async function loadCards() {
+        all = (await api('/admin/api/tcg/cards')).cards;
+        renderGrid(); renderProps();
+    }
+
+    function filtered() {
+        const q = $('fq').value.trim().toLowerCase(), t = $('ftype').value, r = $('frar').value, s = $('fst').value;
+        return all.filter(c => c.status !== 'proposed' && (!t || c.type === t) && (!r || c.rarity === r) && (!s || c.status === s)
+            && (!q || (c.title + ' ' + c.subtitle + ' ' + c.flavor).toLowerCase().includes(q)));
+    }
+
+    function renderGrid() {
+        const list = filtered();
+        $('fcount').textContent = list.length + ' carte(s)';
+        const g = $('grid'); g.innerHTML = '';
+        list.slice(0, shown).forEach(c => {
+            const cell = document.createElement('div'); cell.className = 'cell';
+            cell.innerHTML = '<span class="st st-' + c.status + '">' + STATUS[c.status] + (c.minted ? ' · ' + c.minted + '/' + c.copies : '') + '</span>';
+            const el = TCG.render(c, { width: 190 });
+            el.querySelectorAll('a').forEach(a => a.addEventListener('click', e => e.stopPropagation()));
+            cell.appendChild(el); cell.addEventListener('click', () => openCard(c.id)); g.appendChild(cell);
+        });
+        $('btnMore').classList.toggle('hidden', list.length <= shown);
+    }
+
+    // ── éditeur ──
+    const FIELDS = [
+        ['title', 'Titre'], ['subtitle', 'Sous-titre'], ['image', 'Image (URL)', 'img'], ['avatar', 'Avatar rond (URL)', 'img'],
+        ['info0', 'Info 1 (libellé · valeur)', 'pair'], ['info1', 'Info 2 (libellé · valeur)', 'pair'],
+        ['flavor', 'Texte de la carte', 'area'], ['link', 'Lien (https://…)'], ['link_label', 'Texte du bouton du lien'], ['signature', 'Signature (1 of 1)'],
+        ['attack', 'Attaque', 'num'], ['defense', 'Défense', 'num'],
+    ];
+    function openCard(id) {
+        cur = JSON.parse(JSON.stringify(all.find(c => c.id === id)));
+        $('dTitle').textContent = (TCG.TYPES[cur.type] || cur.type) + ' · ' + cur.title;
+        $('dMeta').textContent = (cur.rarity_locked ? 'Rareté fixée à la main. ' : 'Rareté calculée (rang dans la chaîne). ') + (cur.edited ? 'Textes retouchés.' : '');
+        let h = '<div class="grid grid-cols-2 gap-3"><div><label class="lbl">Rareté</label><select class="inp" data-k="rarity">'
+            + RAR.map(r => '<option value="' + r.key + '"' + (r.key === cur.rarity ? ' selected' : '') + '>' + r.name + ' (' + (r.copies === 1 ? 'unique' : r.copies + ' ex.') + ')</option>').join('') + '</select>'
+            + (cur.rarity_locked ? '<button class="text-[11px] text-indigo-300 hover:underline mt-1" id="unlock">Revenir à la rareté calculée</button>' : '') + '</div>'
+            + '<div><label class="lbl">Statut</label><select class="inp" data-k="status">'
+            + Object.entries(STATUS).map(([k, v]) => '<option value="' + k + '"' + (k === cur.status ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></div></div>';
+        FIELDS.forEach(([k, label, kind]) => {
+            if (k === 'signature' && cur.rarity !== 'unique') return;
+            if (kind === 'pair') {
+                const i = +k.slice(-1), p = cur.info[i] || ['', ''];
+                h += '<div><label class="lbl">' + label + '</label><div class="flex gap-2"><input class="inp" data-pair="' + i + '" data-j="0" value="' + esc(p[0]) + '"><input class="inp" data-pair="' + i + '" data-j="1" value="' + esc(p[1]) + '"></div></div>';
+            } else if (kind === 'area') {
+                h += '<div><label class="lbl">' + label + '</label><textarea class="inp" rows="3" data-k="' + k + '">' + esc(cur[k]) + '</textarea></div>';
+            } else {
+                h += '<div><label class="lbl">' + label + '</label><div class="flex gap-2"><input class="inp" ' + (kind === 'num' ? 'type="number" min="0" max="999" ' : '') + 'data-k="' + k + '" value="' + esc(cur[k]) + '">'
+                    + (kind === 'img' ? '<label class="btn cursor-pointer whitespace-nowrap"><i class="fas fa-upload"></i><input type="file" accept="image/*" class="hidden" data-up="' + k + '"></label>' : '') + '</div></div>';
+            }
+        });
+        h += '<div class="flex gap-2 pt-2"><button class="btn btn-main flex-1" id="dSave"><i class="fas fa-floppy-disk mr-1"></i>Enregistrer</button>'
+           + '<button class="btn btn-red" id="dDel" title="Supprimer"><i class="fas fa-trash"></i></button></div>';
+        $('form').innerHTML = h;
+        $('form').querySelectorAll('[data-k]').forEach(i => i.addEventListener('input', () => {
+            cur[i.dataset.k] = i.type === 'number' ? +i.value : i.value; preview();
+        }));
+        $('form').querySelectorAll('[data-pair]').forEach(i => i.addEventListener('input', () => {
+            const p = +i.dataset.pair; cur.info[p] = cur.info[p] || ['', '']; cur.info[p][+i.dataset.j] = i.value; preview();
+        }));
+        $('form').querySelectorAll('[data-up]').forEach(i => i.addEventListener('change', async () => {
+            if (!i.files[0]) return;
+            const fd = new FormData(); fd.append('file', i.files[0]);
+            const j = await api('/admin/api/tcg/upload', { method: 'POST', body: fd });
+            cur[i.dataset.up] = j.url; $('form').querySelector('[data-k="' + i.dataset.up + '"]').value = j.url; preview();
+        }));
+        if ($('unlock')) $('unlock').onclick = async () => { await send('PUT', '/admin/api/tcg/cards/' + cur.id, { data: { rarity_locked: false } }); await refreshCard(cur.id); };
+        $('dSave').onclick = save; $('dDel').onclick = del;
+        preview(); loadCopies(); $('drawer').classList.remove('closed');
+    }
+    function preview() { $('preview').innerHTML = ''; $('preview').appendChild(TCG.render(cur, { width: 270 })); }
+    async function save() {
+        const data = {}; ['rarity', 'status', 'title', 'subtitle', 'image', 'avatar', 'flavor', 'link', 'link_label', 'signature', 'attack', 'defense'].forEach(k => data[k] = cur[k]);
+        data.info = (cur.info || []).filter(p => p && (p[0] || p[1]));
+        await send('PUT', '/admin/api/tcg/cards/' + cur.id, { data });
+        await refreshCard(cur.id);
+    }
+    async function refreshCard(id) { await loadCards(); await loadOverview(); if (all.find(c => c.id === id)) openCard(id); }
+    async function del() {
+        if (!confirm('Supprimer définitivement cette carte ?')) return;
+        await api('/admin/api/tcg/cards/' + cur.id, { method: 'DELETE' });
+        $('drawer').classList.add('closed'); await loadCards(); loadOverview();
+    }
+    async function loadCopies() {
+        const list = (await api('/admin/api/tcg/cards/' + cur.id + '/copies')).copies;
+        $('copies').innerHTML = list.length ? '<table class="w-full"><tr class="text-slate-500 text-xs"><td>N°</td><td>Viewer</td><td>Source</td><td>Date</td><td></td></tr>'
+            + list.map(k => '<tr class="border-t border-slate-800"><td class="py-1 font-mono">#' + k.serial + '</td><td>' + esc(k.owner) + '</td><td class="text-slate-400">' + esc(k.source) + '</td><td class="text-slate-400">'
+            + new Date(k.obtained_at).toLocaleDateString('fr-FR') + '</td><td class="text-right"><button class="text-red-400 hover:text-red-300" data-rm="' + k.copy_id + '" title="Reprendre cet exemplaire"><i class="fas fa-xmark"></i></button></td></tr>').join('') + '</table>'
+            : '<p class="text-slate-500">Aucun exemplaire distribué. ' + (cur.status !== 'published' ? 'Publie la carte pour pouvoir en donner.' : '') + '</p>';
+        $('copies').querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
+            if (!confirm('Reprendre cet exemplaire au viewer ?')) return;
+            await api('/admin/api/tcg/copies/' + b.dataset.rm, { method: 'DELETE' }); loadCopies(); loadCards();
+        });
+    }
+    $('btnGive').onclick = async () => {
+        const name = $('giveName').value.trim(); if (!name) return;
+        const j = await send('POST', '/admin/api/tcg/cards/' + cur.id + '/give', { username: name });
+        $('giveName').value = ''; loadCopies(); loadCards(); loadOverview();
+        alert('Exemplaire #' + j.serial + ' / ' + j.copies + ' donné à ' + j.owner);
+    };
+    $('dClose').onclick = () => $('drawer').classList.add('closed');
+
+    // ── propositions ──
+    function renderProps() {
+        const list = all.filter(c => c.status === 'proposed');
+        $('props').innerHTML = list.length ? '' : '<p class="text-slate-500">Aucune proposition en attente.</p>';
+        list.forEach(c => {
+            const row = document.createElement('div'); row.className = 'panel rounded-xl p-4 flex flex-wrap items-center gap-3';
+            row.innerHTML = '<div class="flex-1 min-w-[200px]"><div class="font-bold text-white">' + esc(c.title) + '</div><div class="text-xs text-slate-400">Proposé par ' + esc(c.proposed_by || '?') + ' · ' + new Date(c.created_at).toLocaleString('fr-FR') + '</div></div>'
+                + '<select class="inp" style="width:auto">' + RAR.map(r => '<option value="' + r.key + '"' + (r.key === 'rare' ? ' selected' : '') + '>' + r.name + '</option>').join('') + '</select>'
+                + '<button class="btn" data-a="edit">Modifier</button><button class="btn btn-main" data-a="ok">Valider et publier</button><button class="btn btn-red" data-a="no">Refuser</button>';
+            row.querySelector('[data-a=edit]').onclick = () => openCard(c.id);
+            row.querySelector('[data-a=ok]').onclick = async () => { await send('PUT', '/admin/api/tcg/cards/' + c.id, { data: { rarity: row.querySelector('select').value, status: 'published' } }); await loadCards(); loadOverview(); };
+            row.querySelector('[data-a=no]').onclick = async () => { await send('PUT', '/admin/api/tcg/cards/' + c.id, { data: { status: 'rejected' } }); await loadCards(); loadOverview(); };
+            $('props').appendChild(row);
+        });
+    }
+
+    // ── actions générales ──
+    document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+        document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
+        $('tab-cat').classList.toggle('hidden', t.dataset.tab !== 'cat'); $('tab-prop').classList.toggle('hidden', t.dataset.tab !== 'prop');
+    });
+    ['fq', 'ftype', 'frar', 'fst'].forEach(id => $(id).addEventListener('input', () => { shown = 60; renderGrid(); }));
+    $('btnMore').onclick = () => { shown += 60; renderGrid(); };
+    $('btnSync').onclick = async () => {
+        await send('POST', '/admin/api/tcg/sync');
+        const tick = setInterval(async () => { const s = await loadOverview(); if (!s.running) { clearInterval(tick); loadCards(); } }, 2000);
+    };
+    $('btnPublish').onclick = async () => {
+        const t = $('ftype').value, n = all.filter(c => c.status === 'draft' && (!t || c.type === t)).length;
+        if (!n) return alert('Aucun brouillon' + (t ? ' de ce type' : '') + '.');
+        if (!confirm('Publier ' + n + ' brouillon(s)' + (t ? ' de type ' + TCG.TYPES[t] : '') + ' ? Une carte publiée est figée (ses chiffres ne bougent plus) et apparaît sur fel-x.icu.')) return;
+        await send('POST', '/admin/api/tcg/publish', { type: t || null }); await loadCards(); loadOverview();
+    };
+    $('btnNew').onclick = async () => {
+        const title = prompt('Titre de la nouvelle carte (type Moment — tu pourras tout modifier ensuite) :'); if (!title) return;
+        const j = await send('POST', '/admin/api/tcg/cards', { data: { type: 'moment', title } });
+        await loadCards(); loadOverview(); openCard(j.card.id);
+    };
+    loadOverview().then(loadCards);
+    </script>
+</body>
+</html>

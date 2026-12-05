@@ -292,6 +292,24 @@ class ChatCommandsMixin:
         if reply:
             await safe_send(ctx.channel, reply)
 
+    @commands.command(name='moment')
+    async def cmd_moment(self, ctx, *, content: str = None):
+        """!moment <description> : un modérateur propose une carte Moment du TCG (validée ensuite dans l'admin › Cartes)."""
+        badges = ctx.author.badges or {}
+        if not (ctx.author.is_mod or ctx.author.is_broadcaster or "moderator" in badges or "broadcaster" in badges):
+            return
+        text = (content or "").strip()
+        if len(text) < 4:
+            return await safe_send(ctx.channel, f"@{ctx.author.name} écris le moment après la commande : !moment Le raid des 200")
+        from app.services import tcg_service
+        try:
+            await tcg_service.create_card({"type": "moment", "title": text[:80], "flavor": text if len(text) > 80 else ""},
+                                          status="proposed", proposed_by=ctx.author.name)
+        except Exception as e:
+            logger.error(f"❌ [TCG] Proposition de moment impossible : {e}")
+            return
+        await safe_send(ctx.channel, f"🃏 Moment proposé pour le TCG : « {text[:80]} » — le streamer décidera de sa rareté !")
+
     @commands.command(name='renotif')
     async def cmd_renotif(self, ctx):
         from app.services.bot_system_commands_service import msg as syscmd_msg

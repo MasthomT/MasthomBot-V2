@@ -1,0 +1,546 @@
+"""TCG Fel-X : cartes à collectionner tirées de la chaîne (viewers, clips, clippers, streamer, moments).
+
+- Catalogue : tcg_cards. Une carte « brouillon » suit les chiffres de la chaîne à chaque synchronisation ;
+  une fois publiée, elle est figée (ses vues, son rang… sont ceux du jour de sa sortie).
+- Rareté relative à la chaîne : rang de la carte parmi celles de son type (un clip à 1 000 vues est
+  légendaire ici s'il fait partie du top 1 %). Elle fixe le nombre d'exemplaires. Modifiable à la main
+  (elle est alors verrouillée et la synchronisation n'y touche plus).
+- Exemplaires : tcg_copies (numéro de série, propriétaire).
+"""
+import asyncio
+import json
+import logging
+import math
+import zlib
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import aiohttp
+
+from app.core.config import settings
+from app.core.database import get_db_connection
+
+logger = logging.getLogger("masthbot.tcg")
+
+# (clé, nom, exemplaires, chance d'apparition en %)
+RARITIES = [
+    ("base", "Base", 1000, 56.6),
+    ("commune", "Commune", 500, 27.8),
+    ("rare", "Rare", 100, 10.0),
+    ("epique", "Épique", 50, 5.0),
+    ("legendaire", "Légendaire", 10, 0.5),
+    ("unique", "1 of 1", 1, 0.1),
+]
+RARITY_KEYS = [r[0] for r in RARITIES]
+COPIES = {r[0]: r[2] for r in RARITIES}
+TYPES = ["viewer", "clip", "clipper", "streamer", "moment"]
+STATUSES = ["draft", "published", "proposed", "rejected", "retired"]
+# Part des cartes d'un type (du meilleur au moins bon) pour chaque rareté calculée.
+# « 1 of 1 » n'est jamais attribuée automatiquement : seulement à la main (et à la carte Streamer).
+TIERS = [("legendaire", 0.01), ("epique", 0.05), ("rare", 0.15), ("commune", 0.45)]
+BONUS = {"base": 0, "commune": 25, "rare": 60, "epique": 100, "legendaire": 160, "unique": 220}
+MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+PARIS = ZoneInfo("Europe/Paris")
+
+sync_state = {"running": False, "step": "", "last": None, "error": None, "counts": {}}
+
+
+# ─────────────────────────── tables ───────────────────────────
+_ready = False
+
+
+async def ensure_tables():
+    global _ready
+    if _ready:
+        return
+    async with get_db_connection() as db:
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS tcg_cards (
+                id SERIAL PRIMARY KEY,
+                type TEXT NOT NULL,
+                ref TEXT,
+                title TEXT NOT NULL DEFAULT '',
+                subtitle TEXT NOT NULL DEFAULT '',
+                image TEXT NOT NULL DEFAULT '',
+                avatar TEXT NOT NULL DEFAULT '',
+                info TEXT NOT NULL DEFAULT '[]',
+                flavor TEXT NOT NULL DEFAULT '',
+                link TEXT NOT NULL DEFAULT '',
+                link_label TEXT NOT NULL DEFAULT '',
+                signature TEXT NOT NULL DEFAULT '',
+                attack INTEGER NOT NULL DEFAULT 0,
+                defense INTEGER NOT NULL DEFAULT 0,
+                rarity TEXT NOT NULL DEFAULT 'base',
+                rarity_locked BOOLEAN NOT NULL DEFAULT FALSE,
+                edited BOOLEAN NOT NULL DEFAULT FALSE,
+                status TEXT NOT NULL DEFAULT 'draft',
+                score DOUBLE PRECISION NOT NULL DEFAULT 0,
+                proposed_by TEXT NOT NULL DEFAULT '',
+                season INTEGER NOT NULL DEFAULT 1,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                published_at TIMESTAMPTZ
+            )""")
+        await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS tcg_cards_type_ref ON tcg_cards (type, ref) WHERE ref IS NOT NULL")
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS tcg_copies (
+                id SERIAL PRIMARY KEY,
+                card_id INTEGER NOT NULL REFERENCES tcg_cards(id) ON DELETE CASCADE,
+                serial INTEGER NOT NULL,
+                owner_id TEXT NOT NULL,
+                owner_name TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT '',
+                obtained_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                UNIQUE (card_id, serial)
+            )""")
+        await db.execute("CREATE INDEX IF NOT EXISTS tcg_copies_owner ON tcg_copies (owner_id)")
+    _ready = True
+
+
+# ─────────────────────────── utilitaires ───────────────────────────
+def fr_date(iso_or_dt) -> str:
+    if not iso_or_dt:
+        return ""
+    d = iso_or_dt if isinstance(iso_or_dt, datetime) else datetime.fromisoformat(str(iso_or_dt).replace("Z", "+00:00"))
+    d = d.astimezone(PARIS)
+    return f"{d.day} {MOIS[d.month - 1]} {d.year}"
+
+
+def fmt_int(n) -> str:
+    return f"{int(n or 0):,}".replace(",", " ")
+
+
+def duration_label(days: float) -> str:
+    if days >= 365:
+        y = int(days // 365)
+        return f"{y} an{'s' if y > 1 else ''}"
+    if days >= 30:
+        return f"{int(days // 30)} mois"
+    return f"{max(1, int(days))} j"
+
+
+def rank_rarities(scores: dict) -> dict:
+    """{ref: score} → {ref: rareté} selon le rang dans le type (top 1 % légendaire, puis 4 % épique…)."""
+    refs = sorted(scores, key=lambda r: -scores[r])
+    n = len(refs)
+    out, start = {}, 0
+    for key, share in TIERS:
+        end = round(n * share)
+        if key == "legendaire" and n >= 10:
+            end = max(end, 1)       # au moins une légendaire dès 10 cartes
+        end = max(end, start)
+        for r in refs[start:end]:
+            out[r] = key
+        start = end
+    for r in refs[start:]:
+        out[r] = "base"
+    return out
+
+
+def percentiles(values: dict) -> dict:
+    """{ref: valeur} → {ref: 0..1} (1 = la plus haute)."""
+    refs = sorted(values, key=lambda r: values[r])
+    n = len(refs)
+    return {r: (i / (n - 1) if n > 1 else 1.0) for i, r in enumerate(refs)}
+
+
+def power(p: float, rarity: str, salt: str) -> int:
+    """Attaque / défense : 150 à 750 selon le rang, + bonus de rareté, + petite variation stable."""
+    jitter = zlib.crc32(salt.encode()) % 41 - 20
+    return max(50, min(999, 150 + round(p * 600) + BONUS.get(rarity, 0) + jitter))
+
+
+def row_to_card(r, extra: dict | None = None) -> dict:
+    d = dict(r)
+    try:
+        d["info"] = json.loads(d.get("info") or "[]")
+    except Exception:
+        d["info"] = []
+    d["copies"] = COPIES.get(d.get("rarity"), 0)
+    for k in ("created_at", "published_at", "obtained_at"):
+        if d.get(k):
+            d[k] = d[k].isoformat()
+    if extra:
+        d.update(extra)
+    return d
+
+
+# ─────────────────────────── Twitch ───────────────────────────
+def _headers() -> dict:
+    token = (settings.TWITCH_OAUTH_TOKEN or "").replace("oauth:", "").strip()
+    return {"Client-ID": settings.TWITCH_CLIENT_ID, "Authorization": f"Bearer {token}"}
+
+
+async def _get(session, path: str, params) -> dict:
+    async with session.get(f"https://api.twitch.tv/helix/{path}", params=params, headers=_headers(),
+                           timeout=aiohttp.ClientTimeout(total=15)) as r:
+        if r.status != 200:
+            raise RuntimeError(f"Twitch {path} : HTTP {r.status}")
+        return await r.json()
+
+
+async def _users(session, ids: list) -> dict:
+    out = {}
+    ids = [i for i in dict.fromkeys(ids) if i]
+    for k in range(0, len(ids), 100):
+        data = await _get(session, "users", [("id", i) for i in ids[k:k + 100]])
+        out.update({u["id"]: u for u in data.get("data", [])})
+    return out
+
+
+async def _games(session, ids: list) -> dict:
+    out = {}
+    ids = [i for i in dict.fromkeys(ids) if i]
+    for k in range(0, len(ids), 100):
+        data = await _get(session, "games", [("id", i) for i in ids[k:k + 100]])
+        out.update({g["id"]: g["name"] for g in data.get("data", [])})
+    return out
+
+
+async def _all_clips(session, broadcaster_id: str, since: datetime) -> list:
+    from app.services.clip_discord_service import _fetch_window, _is_ignored
+    clips, start, now = {}, since, datetime.now(timezone.utc)
+    while start < now:
+        end = min(start + timedelta(days=7), now)
+        for c in await _fetch_window(session, _headers(), broadcaster_id, start, end):
+            clips[c["id"]] = c
+        start = end
+        sync_state["step"] = f"Clips : {len(clips)} trouvés (jusqu'au {fr_date(end)})"
+    return [c for c in clips.values() if not _is_ignored(c)]
+
+
+async def _follow_date(session, broadcaster_id: str, user_id: str):
+    try:
+        data = await _get(session, "channels/followers", [("broadcaster_id", broadcaster_id), ("user_id", user_id)])
+        rows = data.get("data") or []
+        return rows[0]["followed_at"] if rows else None
+    except Exception:
+        return None
+
+
+# ─────────────────────────── synchronisation ───────────────────────────
+async def _upsert(db, card: dict):
+    """Crée la carte, ou met à jour un brouillon. Une carte publiée (ou retirée) n'est plus modifiée."""
+    cur = await db.execute("SELECT id, status, rarity_locked, edited FROM tcg_cards WHERE type = $1 AND ref = $2", (card["type"], card["ref"]))
+    row = await cur.fetchone()
+    info = json.dumps(card.get("info", []), ensure_ascii=False)
+    if not row:
+        await db.execute(
+            "INSERT INTO tcg_cards (type, ref, title, subtitle, image, avatar, info, flavor, link, link_label, signature, "
+            "attack, defense, rarity, score) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+            (card["type"], card["ref"], card["title"], card.get("subtitle", ""), card.get("image", ""), card.get("avatar", ""), info,
+             card.get("flavor", ""), card.get("link", ""), card.get("link_label", ""), card.get("signature", ""),
+             card["attack"], card["defense"], card["rarity"], float(card.get("score", 0))))
+        return "new"
+    if row["status"] != "draft":
+        return "frozen"
+    sets = ["image = $1", "avatar = $2", "info = $3", "attack = $4", "defense = $5", "score = $6", "link = $7"]
+    vals = [card.get("image", ""), card.get("avatar", ""), info, card["attack"], card["defense"], float(card.get("score", 0)), card.get("link", "")]
+    if not row["rarity_locked"]:
+        vals.append(card["rarity"]); sets.append(f"rarity = ${len(vals)}")
+    if not row["edited"]:   # textes retouchés à la main : on ne les écrase pas
+        for k in ("title", "subtitle", "flavor", "link_label"):
+            vals.append(card.get(k, "")); sets.append(f"{k} = ${len(vals)}")
+    vals.append(row["id"])
+    await db.execute(f"UPDATE tcg_cards SET {', '.join(sets)} WHERE id = ${len(vals)}", tuple(vals))
+    return "updated"
+
+
+async def _locked_rarities(db) -> dict:
+    cur = await db.execute("SELECT type, ref, rarity FROM tcg_cards WHERE ref IS NOT NULL AND (rarity_locked OR status <> 'draft')")
+    return {(r["type"], r["ref"]): r["rarity"] for r in await cur.fetchall()}
+
+
+async def sync_all() -> dict:
+    """Génère / met à jour les cartes Viewer, Clip, Clipper et Streamer depuis Twitch et la base."""
+    if sync_state["running"]:
+        return sync_state
+    sync_state.update(running=True, error=None, step="Démarrage…", counts={})
+    try:
+        await ensure_tables()
+        bid = settings.TWITCH_BROADCASTER_ID
+        async with aiohttp.ClientSession() as s:
+            me = (await _users(s, [bid])).get(bid) or {}
+            channel_name = me.get("display_name") or "Masthom"
+            created = datetime.fromisoformat(me["created_at"].replace("Z", "+00:00")) if me.get("created_at") else datetime(2016, 1, 1, tzinfo=timezone.utc)
+            try:
+                followers = (await _get(s, "channels/followers", [("broadcaster_id", bid), ("first", "1")])).get("total", 0)
+            except Exception:
+                followers = 0
+
+            sync_state["step"] = "Clips…"
+            clips = await _all_clips(s, bid, created)
+            sync_state["step"] = "Jeux et avatars…"
+            games = await _games(s, [c.get("game_id") for c in clips])
+
+            async with get_db_connection() as db:
+                cur = await db.execute("SELECT twitch_id, username, nickname, watchtime, messages, sub_months, is_mod, is_vip, is_artist "
+                                       "FROM viewers WHERE last_web_login IS NOT NULL AND twitch_id <> $1", (bid,))
+                viewers = [dict(r) for r in await cur.fetchall()]
+            users = await _users(s, [c["creator_id"] for c in clips] + [v["twitch_id"] for v in viewers])
+            sync_state["step"] = "Dates de follow…"
+            follows = {}
+            for v in viewers:
+                follows[v["twitch_id"]] = await _follow_date(s, bid, v["twitch_id"])
+
+        now = datetime.now(timezone.utc)
+        cards = []
+
+        # ── Clips ──
+        views = {c["id"]: c.get("view_count", 0) for c in clips}
+        age = {c["id"]: -datetime.fromisoformat(c["created_at"].replace("Z", "+00:00")).timestamp() for c in clips}
+        rar, pv, pa = rank_rarities(views), percentiles(views), percentiles(age)
+        for c in clips:
+            game = games.get(c.get("game_id"), "")
+            dur = int(round(c.get("duration") or 0))
+            cards.append(dict(
+                type="clip", ref=c["id"], title=c["title"].strip() or "Clip sans titre", subtitle=game,
+                image=c.get("thumbnail_url", ""), avatar=(users.get(c["creator_id"]) or {}).get("profile_image_url", ""),
+                info=[["Vues", fmt_int(c["view_count"])], ["Durée", f"{dur // 60}:{dur % 60:02d}"]],
+                flavor=f"Clippé par {c['creator_name']} le {fr_date(c['created_at'])}.\n{fmt_int(c['view_count'])} vues au tirage." + (f"\nSur {game}." if game else ""),
+                link=c.get("url", ""), link_label="Replay", rarity=rar[c["id"]], score=c["view_count"],
+                attack=power(pv[c["id"]], rar[c["id"]], c["id"] + "a"), defense=power(pa[c["id"]], rar[c["id"]], c["id"] + "d")))
+
+        # ── Clippers ──
+        by = {}
+        for c in clips:
+            if c["creator_id"] == bid:      # le streamer a déjà sa carte Streamer
+                continue
+            b = by.setdefault(c["creator_id"], {"name": c["creator_name"], "clips": [], "views": 0})
+            b["clips"].append(c); b["views"] += c.get("view_count", 0)
+        tot = {k: b["views"] for k, b in by.items()}
+        cnt = {k: len(b["clips"]) for k, b in by.items()}
+        rar, pv, pc = rank_rarities(tot), percentiles(tot), percentiles(cnt)
+        ranking = sorted(tot, key=lambda k: -tot[k])
+        for k, b in by.items():
+            best = max(b["clips"], key=lambda c: c.get("view_count", 0))
+            first = min(b["clips"], key=lambda c: c["created_at"])
+            u = users.get(k) or {}
+            cards.append(dict(
+                type="clipper", ref=k, title=u.get("display_name") or b["name"], subtitle=("1ᵉʳ" if ranking.index(k) == 0 else f"{ranking.index(k) + 1}ᵉ") + " clippeur de la chaîne",
+                image=best.get("thumbnail_url", ""), avatar=u.get("profile_image_url", ""),
+                info=[["Clips", fmt_int(len(b["clips"]))], ["Vues", fmt_int(b["views"])]],
+                flavor=f"Meilleur clip : « {best['title'].strip()} » ({fmt_int(best['view_count'])} vues).\nPremier clip le {fr_date(first['created_at'])}.",
+                rarity=rar[k], score=b["views"], attack=power(pv[k], rar[k], k + "a"), defense=power(pc[k], rar[k], k + "d")))
+
+        # ── Viewers inscrits sur le site ──
+        loyal, presence = {}, {}
+        for v in viewers:
+            fd = follows.get(v["twitch_id"])
+            fdays = (now - datetime.fromisoformat(fd.replace("Z", "+00:00"))).days if fd else 0
+            v["_fdays"] = fdays
+            loyal[v["twitch_id"]] = fdays + (v["sub_months"] or 0) * 60 + (300 if v["is_mod"] else 150 if v["is_vip"] else 0)
+            presence[v["twitch_id"]] = (v["watchtime"] or 0) / 3600 * 10 + (v["messages"] or 0)
+        rar, pl, pp = rank_rarities(loyal), percentiles(loyal), percentiles(presence)
+        for v in viewers:
+            k = v["twitch_id"]
+            u = users.get(k) or {}
+            role = "Modérateur" if v["is_mod"] else "VIP" if v["is_vip"] else "Artiste" if v["is_artist"] else "Viewer"
+            acc = fr_date(u.get("created_at")) if u.get("created_at") else ""
+            subm = v["sub_months"] or 0
+            hours = round((v["watchtime"] or 0) / 3600)   # watchtime en secondes
+            cards.append(dict(
+                type="viewer", ref=k, title=u.get("display_name") or v["username"], subtitle=role,
+                image=u.get("profile_image_url", ""),
+                info=[["Follow", duration_label(v["_fdays"]) if v["_fdays"] else "—"], ["Sub", f"{subm} mois" if subm else "non"]],
+                flavor=(f"Compte créé le {acc}.\n" if acc else "") + f"{fmt_int(hours)} h de présence, {fmt_int(v['messages'])} messages.",
+                rarity=rar[k], score=loyal[k], attack=power(pp[k], rar[k], k + "a"), defense=power(pl[k], rar[k], k + "d")))
+
+        # ── Streamer : la carte signature, en 3 versions ──
+        years = max(1, (now - created).days // 365)
+        for r, atk, dfn in (("epique", 820, 760), ("legendaire", 905, 870), ("unique", 999, 999)):
+            cards.append(dict(
+                type="streamer", ref=f"streamer-{r}", title=channel_name, subtitle="Streamer · la carte signature",
+                image=me.get("offline_image_url") or me.get("profile_image_url", ""), avatar=me.get("profile_image_url", ""),
+                info=[["Followers", fmt_int(followers)], ["Clips", fmt_int(len(clips))]],
+                flavor=f"Sur Twitch depuis le {fr_date(created)} ({years} an{'s' if years > 1 else ''}).\nAccompagné de Félix, le chat noir aux yeux verts.",
+                signature=channel_name if r == "unique" else "", rarity=r, score=0, attack=atk, defense=dfn))
+
+        counts = {"new": 0, "updated": 0, "frozen": 0}
+        async with get_db_connection() as db:
+            locked = await _locked_rarities(db)
+            for c in cards:
+                if (c["type"], c["ref"]) in locked:     # rareté fixée : l'attaque/défense suit la vraie rareté
+                    lr = locked[(c["type"], c["ref"])]
+                    c["attack"] += BONUS[lr] - BONUS[c["rarity"]]; c["defense"] += BONUS[lr] - BONUS[c["rarity"]]
+                    c["rarity"] = lr
+                counts[await _upsert(db, c)] += 1
+        counts["clips"], counts["clippers"], counts["viewers"] = len(clips), len(by), len(viewers)
+        sync_state.update(counts=counts, last=datetime.now(timezone.utc).isoformat(), step="Terminé")
+        logger.info(f"🃏 [TCG] Synchronisation : {counts}")
+    except Exception as e:
+        logger.exception("❌ [TCG] Synchronisation impossible")
+        sync_state.update(error=str(e), step="Erreur")
+    finally:
+        sync_state["running"] = False
+    return sync_state
+
+
+# ─────────────────────────── catalogue / exemplaires ───────────────────────────
+async def list_cards(status: str | None = None, type_: str | None = None) -> list:
+    await ensure_tables()
+    where, vals = [], []
+    if status:
+        vals.append(status); where.append(f"c.status = ${len(vals)}")
+    if type_:
+        vals.append(type_); where.append(f"c.type = ${len(vals)}")
+    sql = ("SELECT c.*, (SELECT count(*) FROM tcg_copies k WHERE k.card_id = c.id) AS minted FROM tcg_cards c"
+           + (" WHERE " + " AND ".join(where) if where else "")
+           + " ORDER BY array_position($" + str(len(vals) + 1) + "::text[], c.rarity) DESC, c.score DESC, c.id")
+    vals.append(RARITY_KEYS)
+    async with get_db_connection() as db:
+        cur = await db.execute(sql, tuple(vals))
+        return [row_to_card(r) for r in await cur.fetchall()]
+
+
+async def get_card(card_id: int) -> dict | None:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT c.*, (SELECT count(*) FROM tcg_copies k WHERE k.card_id = c.id) AS minted FROM tcg_cards c WHERE c.id = $1", (card_id,))
+        r = await cur.fetchone()
+    return row_to_card(r) if r else None
+
+
+EDITABLE = {"title": str, "subtitle": str, "image": str, "avatar": str, "flavor": str, "link": str, "link_label": str,
+            "signature": str, "attack": int, "defense": int, "rarity": str, "status": str, "season": int}
+
+
+async def update_card(card_id: int, data: dict) -> dict:
+    card = await get_card(card_id)
+    if not card:
+        raise ValueError("Carte introuvable.")
+    sets, vals = [], []
+    for k, t in EDITABLE.items():
+        if k not in data:
+            continue
+        v = data[k]
+        if t is int:
+            v = max(0, min(999 if k in ("attack", "defense") else 99, int(v)))
+        else:
+            v = str(v or "").strip()[:500]
+        if k == "rarity":
+            if v not in RARITY_KEYS:
+                raise ValueError("Rareté inconnue.")
+            if card["minted"] > COPIES[v]:
+                raise ValueError(f"Déjà {card['minted']} exemplaires distribués : trop pour la rareté {v}.")
+            if v != card["rarity"]:
+                sets.append("rarity_locked = TRUE")
+        if k == "status" and v not in STATUSES:
+            raise ValueError("Statut inconnu.")
+        if k in ("title", "subtitle", "flavor", "link_label") and v != card.get(k):
+            sets.append("edited = TRUE")
+        if k == "link" and v and not v.startswith("https://"):
+            raise ValueError("Le lien doit commencer par https://")
+        vals.append(v); sets.append(f"{k} = ${len(vals)}")
+    if "info" in data and isinstance(data["info"], list):
+        info = [[str(a)[:20], str(b)[:30]] for a, b in data["info"][:2]]
+        vals.append(json.dumps(info, ensure_ascii=False)); sets.append(f"info = ${len(vals)}")
+    if data.get("status") == "published" and card["status"] != "published":
+        sets.append("published_at = now()")
+    if data.get("rarity_locked") is False:
+        sets.append("rarity_locked = FALSE")
+    if not sets:
+        return card
+    vals.append(card_id)
+    async with get_db_connection() as db:
+        await db.execute(f"UPDATE tcg_cards SET {', '.join(dict.fromkeys(sets))} WHERE id = ${len(vals)}", tuple(vals))
+    return await get_card(card_id)
+
+
+async def create_card(data: dict, status: str = "draft", proposed_by: str = "") -> dict:
+    await ensure_tables()
+    t = data.get("type", "moment")
+    if t not in TYPES:
+        raise ValueError("Type inconnu.")
+    title = str(data.get("title") or "").strip()[:120]
+    if not title:
+        raise ValueError("Il faut un titre.")
+    rarity = data.get("rarity") if data.get("rarity") in RARITY_KEYS else "rare"
+    atk = data.get("attack")
+    seed = title + datetime.now().isoformat()
+    async with get_db_connection() as db:
+        cur = await db.execute(
+            "INSERT INTO tcg_cards (type, ref, title, subtitle, image, flavor, rarity, rarity_locked, edited, status, proposed_by, attack, defense) "
+            "VALUES ($1, NULL, $2, $3, $4, $5, $6, TRUE, TRUE, $7, $8, $9, $10) RETURNING id",
+            (t, title, str(data.get("subtitle") or "")[:120], str(data.get("image") or "")[:500], str(data.get("flavor") or "")[:500],
+             rarity, status, proposed_by[:60],
+             int(atk) if atk not in (None, "") else power(.6, rarity, seed + "a"),
+             int(data["defense"]) if data.get("defense") not in (None, "") else power(.6, rarity, seed + "d")))
+        new_id = (await cur.fetchone())["id"]
+    return await get_card(new_id)
+
+
+async def delete_card(card_id: int):
+    async with get_db_connection() as db:
+        await db.execute("DELETE FROM tcg_cards WHERE id = $1", (card_id,))
+
+
+async def publish_drafts(type_: str | None = None) -> int:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        if type_:
+            cur = await db.execute("UPDATE tcg_cards SET status = 'published', published_at = now() WHERE status = 'draft' AND type = $1 RETURNING id", (type_,))
+        else:
+            cur = await db.execute("UPDATE tcg_cards SET status = 'published', published_at = now() WHERE status = 'draft' RETURNING id")
+        return len(await cur.fetchall())
+
+
+async def give_copy(card_id: int, username: str, source: str = "admin") -> dict:
+    """Donne le prochain exemplaire libre de la carte au viewer (pseudo connu du bot)."""
+    card = await get_card(card_id)
+    if not card:
+        raise ValueError("Carte introuvable.")
+    if card["status"] != "published":
+        raise ValueError("Publie la carte avant d'en distribuer des exemplaires.")
+    name = username.strip().lstrip("@").lower()
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT twitch_id, username FROM viewers WHERE lower(username) = $1", (name,))
+        v = await cur.fetchone()
+        if not v:
+            raise ValueError(f"Viewer « {username} » inconnu du bot.")
+        cur = await db.execute("SELECT serial FROM tcg_copies WHERE card_id = $1", (card_id,))
+        used = {r["serial"] for r in await cur.fetchall()}
+        free = next((n for n in range(1, card["copies"] + 1) if n not in used), None)
+        if free is None:
+            raise ValueError("Tous les exemplaires de cette carte sont déjà distribués.")
+        await db.execute("INSERT INTO tcg_copies (card_id, serial, owner_id, owner_name, source) VALUES ($1, $2, $3, $4, $5)",
+                         (card_id, free, v["twitch_id"], v["username"], source[:30]))
+    return {"serial": free, "owner": v["username"], "copies": card["copies"]}
+
+
+async def list_copies(card_id: int | None = None, owner_id: str | None = None) -> list:
+    await ensure_tables()
+    sql = "SELECT k.id AS copy_id, k.serial, k.owner_id, k.owner_name AS owner, k.source, k.obtained_at, c.* FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id"
+    if card_id is not None:
+        sql, vals = sql + " WHERE k.card_id = $1 ORDER BY k.serial", (card_id,)
+    elif owner_id is not None:
+        sql, vals = sql + " WHERE k.owner_id = $1 ORDER BY k.obtained_at DESC", (owner_id,)
+    else:
+        sql, vals = sql + " ORDER BY k.obtained_at DESC LIMIT 200", ()
+    async with get_db_connection() as db:
+        cur = await db.execute(sql, vals)
+        return [row_to_card(r) for r in await cur.fetchall()]
+
+
+async def remove_copy(copy_id: int):
+    async with get_db_connection() as db:
+        await db.execute("DELETE FROM tcg_copies WHERE id = $1", (copy_id,))
+
+
+async def overview() -> dict:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT type, status, rarity, count(*) AS n FROM tcg_cards GROUP BY 1, 2, 3")
+        rows = [dict(r) for r in await cur.fetchall()]
+        copies = (await (await db.execute("SELECT count(*) AS n FROM tcg_copies")).fetchone())["n"]
+    return {"rows": rows, "copies": copies, "sync": sync_state, "rarities": RARITIES}
+
+
+async def tcg_sync_routine():
+    """Resynchronise les brouillons (nouveaux clips, viewers inscrits…) toutes les 6 h. Les cartes publiées restent figées."""
+    await asyncio.sleep(120)
+    while True:
+        try:
+            await sync_all()
+        except Exception as e:
+            logger.error(f"❌ [TCG] Synchronisation auto : {e}")
+        await asyncio.sleep(6 * 3600)

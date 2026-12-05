@@ -114,6 +114,8 @@ async def lifespan(app: FastAPI):
     from app.services.reward_clone_service import load_aliases as _load_reward_aliases
     asyncio.create_task(_load_reward_aliases())
     asyncio.create_task(felix_vision_loop())
+    from app.services.tcg_service import tcg_sync_routine
+    asyncio.create_task(tcg_sync_routine())
 
     # 3. L'overlay Node.js (server.js) est lancé par son propre service systemd
     #    (masthbot-overlay.service). Ne PAS le relancer ici : ça créait un 2e process node.
@@ -235,6 +237,9 @@ app.include_router(reward_overlay.admin)
 app.include_router(alerts_admin.public_router)
 app.include_router(alerts_admin.admin_router)
 app.include_router(scene.router)
+from app.routes import tcg as tcg_routes
+app.include_router(tcg_routes.public_router)
+app.include_router(tcg_routes.admin_router)
 
 # ==========================================
 # ROUTES API : AUTRES
