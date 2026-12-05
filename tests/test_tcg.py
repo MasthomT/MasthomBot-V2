@@ -76,3 +76,18 @@ def test_clean_config():
 
 def test_raid_split():
     assert divmod(40, B.CARDS_PER_BOOSTER) == (8, 0) and divmod(12, B.CARDS_PER_BOOSTER) == (2, 2)
+
+
+def test_viewer_rarities_roles_and_range():
+    from app.services.tcg_service import viewer_rarities, viewer_score, is_bot_name
+    scores = {str(i): float(i) for i in range(20)}
+    roles = {"0": "mod", "1": "vip"}
+    r = viewer_rarities(scores, roles)
+    assert r["0"] == "legendaire" and r["1"] == "epique"
+    others = {k: v for k, v in r.items() if k not in roles}
+    assert set(others.values()) <= {"commune", "rare", "epique"}
+    assert others["19"] == "epique" and others["2"] == "commune"
+    # sub > follow > fraîcheur
+    assert viewer_score(12, 100, 1) > viewer_score(0, 300, 1)
+    assert viewer_score(0, 100, 1) > viewer_score(0, 100, 300)
+    assert is_bot_name("StreamElements") and is_bot_name("streamforlovebot") and not is_bot_name("caif0")

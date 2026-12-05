@@ -451,6 +451,12 @@ async def eventsub_routine():
                                 _fire_alert_bg("follow", user_name)
                                 await log_stream_event("follow", user_name, {"msg": "Bienvenue !"})
                                 credits_service.log_event("followers", user_name)
+                                try:   # TCG : carte Viewer s'il a déjà parlé dans le t'chat
+                                    from app.services import tcg_service
+                                    tcg_service._follow_checked.discard(str(event.get("user_id", "")))
+                                    tcg_service.request_viewer_sync()
+                                except Exception as e:
+                                    logger.error(f"❌ [TCG] Follow : {e}")
 
                             elif sub_type in ("channel.moderator.remove", "channel.moderator.add"):
                                 try:

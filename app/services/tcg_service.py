@@ -217,6 +217,188 @@ async def _follow_date(session, broadcaster_id: str, user_id: str):
         return None
 
 
+# ─────────────────────────── viewers ───────────────────────────
+# Comptes jamais mis en carte (bots du t'chat).
+BOT_NAMES = {"streamelements", "nightbot", "streamlabs", "moobot", "fossabot", "wizebot", "sery_bot", "soundalerts",
+             "commanderroot", "streamforlovebot", "kofistreambot", "botrixoficial", "own3d", "blerp", "pokemoncommunitygame"}
+# Les viewers « normaux » se répartissent entre Commune et Épique selon leur rang.
+VIEWER_TIERS = [("epique", 0.10), ("rare", 0.30)]   # top 10 % épique, 30 % suivants rare, le reste commune
+
+
+def is_bot_name(name: str) -> bool:
+    n = (name or "").lower()
+    return n in BOT_NAMES or n == (settings.TWITCH_BOT_USERNAME or "").lower() or n.endswith("bot")
+
+
+def viewer_rarities(scores: dict, roles: dict) -> dict:
+    """Modo → Légendaire, VIP → Épique, les autres entre Commune et Épique selon leur rang (score)."""
+    out = {k: "legendaire" for k, r in roles.items() if r == "mod"}
+    out.update({k: "epique" for k, r in roles.items() if r == "vip"})
+    rest = sorted((k for k in scores if k not in out), key=lambda k: -scores[k])
+    n, start = len(rest), 0
+    for key, share in VIEWER_TIERS:
+        end = max(start, start + round(n * share))
+        for k in rest[start:end]:
+            out[k] = key
+        start = end
+    for k in rest[start:]:
+        out[k] = "commune"
+    return out
+
+
+def viewer_score(sub_months: int, follow_days: float, seen_days: float) -> float:
+    """Ancienneté de sub (le plus fort), ancienneté de follow, et fraîcheur de la dernière visite."""
+    recency = max(0.0, 1 - min(seen_days, 365) / 365)          # 1 = vu aujourd'hui, 0 = pas vu depuis un an
+    return min(sub_months, 60) * 12 + min(follow_days, 3650) / 3 + recency * 400
+
+
+async def _paged(session, path: str, params: list) -> list:
+    out, cursor = [], None
+    while True:
+        data = await _get(session, path, params + [("first", "100")] + ([("after", cursor)] if cursor else []))
+        out += data.get("data") or []
+        cursor = (data.get("pagination") or {}).get("cursor")
+        if not cursor or not data.get("data"):
+            return out
+
+
+async def _role_ids(session, bid: str) -> tuple[set, set]:
+    """Modos et VIP selon Twitch (None si les droits manquent : on garde alors ceux de la base)."""
+    mods = vips = None
+    try:
+        mods = {u["user_id"] for u in await _paged(session, "moderation/moderators", [("broadcaster_id", bid)])}
+    except Exception as e:
+        logger.info(f"[TCG] Modos via Twitch indisponibles ({e}) : rôles de la base.")
+    try:
+        vips = {u["user_id"] for u in await _paged(session, "channels/vips", [("broadcaster_id", bid)])}
+    except Exception as e:
+        logger.info(f"[TCG] VIP via Twitch indisponibles ({e}) : rôles de la base.")
+    return mods, vips
+
+
+async def _viewer_cards(session, bid: str) -> list:
+    """Une carte par follower qui a déjà écrit au moins une fois dans le t'chat."""
+    follows = {f["user_id"]: f for f in await _paged(session, "channels/followers", [("broadcaster_id", bid)])}
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT twitch_id, username, watchtime, messages, sub_months, is_mod, is_vip, is_artist, last_seen "
+                               "FROM viewers WHERE messages > 0 AND twitch_id <> $1", (bid,))
+        rows = [dict(r) for r in await cur.fetchall()]
+    viewers = [v for v in rows if v["twitch_id"] in follows and not is_bot_name(v["username"])]
+    mods, vips = await _role_ids(session, bid)
+    users = await _users(session, [v["twitch_id"] for v in viewers])
+    now = datetime.now(timezone.utc)
+    scores, roles, presence = {}, {}, {}
+    for v in viewers:
+        k = v["twitch_id"]
+        fd = datetime.fromisoformat(follows[k]["followed_at"].replace("Z", "+00:00"))
+        v["_fdays"] = max(0, (now - fd).days)
+        v["_fdate"] = fd
+        seen = v["last_seen"].replace(tzinfo=timezone.utc) if v["last_seen"] else fd
+        v["_seen"] = seen
+        is_mod = (k in mods) if mods is not None else bool(v["is_mod"])
+        is_vip = (k in vips) if vips is not None else bool(v["is_vip"])
+        roles[k] = "mod" if is_mod else "vip" if is_vip else ""
+        scores[k] = viewer_score(v["sub_months"] or 0, v["_fdays"], (now - seen).total_seconds() / 86400)
+        presence[k] = (v["watchtime"] or 0) / 3600 * 10 + (v["messages"] or 0)
+    rar, pl, pp = viewer_rarities(scores, roles), percentiles(scores), percentiles(presence)
+    cards = []
+    for v in viewers:
+        k = v["twitch_id"]
+        u = users.get(k) or {}
+        role = "Modérateur" if roles[k] == "mod" else "VIP" if roles[k] == "vip" else "Artiste" if v["is_artist"] else "Viewer"
+        subm = v["sub_months"] or 0
+        hours = round((v["watchtime"] or 0) / 3600)   # watchtime en secondes
+        acc = fr_date(u.get("created_at")) if u.get("created_at") else ""
+        cards.append(dict(
+            type="viewer", ref=k, title=u.get("display_name") or v["username"], subtitle=role,
+            image=u.get("profile_image_url", ""),
+            info=[["Follow", duration_label(v["_fdays"])], ["Sub", f"{subm} mois" if subm else "non"]],
+            flavor=f"Follow depuis le {fr_date(v['_fdate'])}." + (f" Compte créé le {acc}." if acc else "")
+                   + f"\n{fmt_int(hours)} h de présence, {fmt_int(v['messages'])} messages.\nVu pour la dernière fois le {fr_date(v['_seen'])}.",
+            rarity=rar[k], score=round(scores[k], 1), attack=power(pp[k], rar[k], k + "a"), defense=power(pl[k], rar[k], k + "d")))
+    return cards
+
+
+async def _prune_viewers(db, keep: set) -> int:
+    """Retire les brouillons Viewer qui ne remplissent plus les conditions (jamais parlé, plus follower…)."""
+    cur = await db.execute("SELECT id, ref FROM tcg_cards WHERE type = 'viewer' AND status = 'draft' AND NOT edited "
+                           "AND NOT EXISTS (SELECT 1 FROM tcg_copies c WHERE c.card_id = tcg_cards.id)")
+    gone = [r["id"] for r in await cur.fetchall() if r["ref"] not in keep]
+    for i in gone:
+        await db.execute("DELETE FROM tcg_cards WHERE id = $1", (i,))
+    return len(gone)
+
+
+async def sync_viewers() -> dict:
+    """Synchronisation des seules cartes Viewer (après un follow ou le premier message d'un follower)."""
+    if sync_state["running"]:
+        return {}
+    await ensure_tables()
+    bid = settings.TWITCH_BROADCASTER_ID
+    async with aiohttp.ClientSession() as s:
+        cards = await _viewer_cards(s, bid)
+    counts = {"new": 0, "updated": 0, "frozen": 0}
+    async with get_db_connection() as db:
+        locked = await _locked_rarities(db)
+        auto_pub = (await (await db.execute("SELECT count(*) AS n FROM tcg_cards WHERE type = 'viewer' AND status = 'published'")).fetchone())["n"] > 0
+        for c in cards:
+            if ("viewer", c["ref"]) in locked:
+                lr = locked[("viewer", c["ref"])]
+                c["attack"] += BONUS[lr] - BONUS[c["rarity"]]; c["defense"] += BONUS[lr] - BONUS[c["rarity"]]
+                c["rarity"] = lr
+            res = await _upsert(db, c)
+            counts[res] += 1
+            if res == "new" and auto_pub:       # les cartes Viewer sont déjà en circulation : la nouvelle sort direct
+                await db.execute("UPDATE tcg_cards SET status = 'published', published_at = now() WHERE type = 'viewer' AND ref = $1", (c["ref"],))
+        counts["removed"] = await _prune_viewers(db, {c["ref"] for c in cards})
+    if counts["new"]:
+        logger.info(f"🃏 [TCG] Cartes Viewer : {counts}")
+    return counts
+
+
+_viewer_sync_task = None
+_follow_checked: set = set()
+
+
+def request_viewer_sync(delay: int = 60):
+    """Programme une synchro Viewer (regroupe les demandes rapprochées)."""
+    global _viewer_sync_task
+    if _viewer_sync_task and not _viewer_sync_task.done():
+        return
+
+    async def _run():
+        await asyncio.sleep(delay)
+        try:
+            await sync_viewers()
+        except Exception as e:
+            logger.error(f"❌ [TCG] Synchro Viewer : {e}")
+    _viewer_sync_task = asyncio.create_task(_run())
+
+
+_viewer_refs: set | None = None
+
+
+async def on_chatter(user_id: str, name: str):
+    """Premier message vu d'un viewer sans carte : s'il follow, sa carte est créée."""
+    global _viewer_refs
+    uid = str(user_id)
+    if uid in _follow_checked or uid == settings.TWITCH_BROADCASTER_ID or is_bot_name(name):
+        return
+    _follow_checked.add(uid)
+    try:
+        if _viewer_refs is None:
+            async with get_db_connection() as db:
+                _viewer_refs = {r["ref"] for r in await (await db.execute("SELECT ref FROM tcg_cards WHERE type = 'viewer'")).fetchall()}
+        if uid in _viewer_refs:
+            return
+        async with aiohttp.ClientSession() as s:
+            if await _follow_date(s, settings.TWITCH_BROADCASTER_ID, uid):
+                _viewer_refs.add(uid)
+                request_viewer_sync()
+    except Exception as e:
+        logger.error(f"❌ [TCG] Carte du viewer {name} : {e}")
+
+
 # ─────────────────────────── synchronisation ───────────────────────────
 async def _upsert(db, card: dict):
     """Crée la carte, ou met à jour un brouillon. Une carte publiée (ou retirée) n'est plus modifiée."""
@@ -272,15 +454,9 @@ async def sync_all() -> dict:
             sync_state["step"] = "Jeux et avatars…"
             games = await _games(s, [c.get("game_id") for c in clips])
 
-            async with get_db_connection() as db:
-                cur = await db.execute("SELECT twitch_id, username, nickname, watchtime, messages, sub_months, is_mod, is_vip, is_artist "
-                                       "FROM viewers WHERE last_web_login IS NOT NULL AND twitch_id <> $1", (bid,))
-                viewers = [dict(r) for r in await cur.fetchall()]
-            users = await _users(s, [c["creator_id"] for c in clips] + [v["twitch_id"] for v in viewers])
-            sync_state["step"] = "Dates de follow…"
-            follows = {}
-            for v in viewers:
-                follows[v["twitch_id"]] = await _follow_date(s, bid, v["twitch_id"])
+            users = await _users(s, [c["creator_id"] for c in clips])
+            sync_state["step"] = "Viewers (followers qui ont déjà parlé)…"
+            viewer_cards = await _viewer_cards(s, bid)
 
         now = datetime.now(timezone.utc)
         cards = []
@@ -322,28 +498,8 @@ async def sync_all() -> dict:
                 flavor=f"Meilleur clip : « {best['title'].strip()} » ({fmt_int(best['view_count'])} vues).\nPremier clip le {fr_date(first['created_at'])}.",
                 rarity=rar[k], score=b["views"], attack=power(pv[k], rar[k], k + "a"), defense=power(pc[k], rar[k], k + "d")))
 
-        # ── Viewers inscrits sur le site ──
-        loyal, presence = {}, {}
-        for v in viewers:
-            fd = follows.get(v["twitch_id"])
-            fdays = (now - datetime.fromisoformat(fd.replace("Z", "+00:00"))).days if fd else 0
-            v["_fdays"] = fdays
-            loyal[v["twitch_id"]] = fdays + (v["sub_months"] or 0) * 60 + (300 if v["is_mod"] else 150 if v["is_vip"] else 0)
-            presence[v["twitch_id"]] = (v["watchtime"] or 0) / 3600 * 10 + (v["messages"] or 0)
-        rar, pl, pp = rank_rarities(loyal), percentiles(loyal), percentiles(presence)
-        for v in viewers:
-            k = v["twitch_id"]
-            u = users.get(k) or {}
-            role = "Modérateur" if v["is_mod"] else "VIP" if v["is_vip"] else "Artiste" if v["is_artist"] else "Viewer"
-            acc = fr_date(u.get("created_at")) if u.get("created_at") else ""
-            subm = v["sub_months"] or 0
-            hours = round((v["watchtime"] or 0) / 3600)   # watchtime en secondes
-            cards.append(dict(
-                type="viewer", ref=k, title=u.get("display_name") or v["username"], subtitle=role,
-                image=u.get("profile_image_url", ""),
-                info=[["Follow", duration_label(v["_fdays"]) if v["_fdays"] else "—"], ["Sub", f"{subm} mois" if subm else "non"]],
-                flavor=(f"Compte créé le {acc}.\n" if acc else "") + f"{fmt_int(hours)} h de présence, {fmt_int(v['messages'])} messages.",
-                rarity=rar[k], score=loyal[k], attack=power(pp[k], rar[k], k + "a"), defense=power(pl[k], rar[k], k + "d")))
+        # ── Viewers : followers qui ont déjà parlé ──
+        cards += viewer_cards
 
         # ── Streamer : la carte signature, en 3 versions ──
         years = max(1, (now - created).days // 365)
@@ -364,7 +520,8 @@ async def sync_all() -> dict:
                     c["attack"] += BONUS[lr] - BONUS[c["rarity"]]; c["defense"] += BONUS[lr] - BONUS[c["rarity"]]
                     c["rarity"] = lr
                 counts[await _upsert(db, c)] += 1
-        counts["clips"], counts["clippers"], counts["viewers"] = len(clips), len(by), len(viewers)
+            counts["removed"] = await _prune_viewers(db, {c["ref"] for c in viewer_cards})
+        counts["clips"], counts["clippers"], counts["viewers"] = len(clips), len(by), len(viewer_cards)
         sync_state.update(counts=counts, last=datetime.now(timezone.utc).isoformat(), step="Terminé")
         logger.info(f"🃏 [TCG] Synchronisation : {counts}")
     except Exception as e:

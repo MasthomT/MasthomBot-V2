@@ -232,6 +232,11 @@ class MasthbotTwitch(ChatCommandsMixin, TimersMixin, commands.Bot):
                 await bomb_service.on_chat(message.author.name, message.author.display_name or message.author.name, content_clean)
             except Exception as e:
                 logger.error(f"❌ [BOMBE] !coupe : {e}")
+        try:   # TCG : carte Viewer d'un follower qui parle pour la première fois
+            from app.services import tcg_service
+            asyncio.create_task(tcg_service.on_chatter(str(message.author.id), message.author.name))
+        except Exception as e:
+            logger.error(f"❌ [TCG] Carte viewer : {e}")
         try:   # TCG : !DropTCG, !ouvrir, cartes des viewers d'un raid
             from app.services import tcg_boosters
             if await tcg_boosters.on_chat(str(message.author.id), message.author.name,
