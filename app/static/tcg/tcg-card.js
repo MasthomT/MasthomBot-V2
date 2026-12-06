@@ -27,6 +27,40 @@
     streamer: '<path d="M3 17 L4.5 7 L9 11.5 L12 4.5 L15 11.5 L19.5 7 L21 17 Z"/><rect x="3" y="18.3" width="18" height="2.4" rx="1"/>',
     moment: '<path d="M13.5 2 L5 13.5 H11 L9.5 22 L19 9.5 H13 Z"/>',
   };
+  // petite icône du badge de type
+  const TICON = {
+    viewer: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21 Q4.5 13.5 12 13.5 Q19.5 13.5 19.5 21 Z"/>',
+    moderateur: '<path d="M12 2.5 L20 5.5 V11.5 C20 16.5 16.5 20 12 21.5 C7.5 20 4 16.5 4 11.5 V5.5 Z"/>',
+    clip: '<path d="M7 4.5 L20 12 L7 19.5 Z"/>',
+    clipper: '<circle cx="6.5" cy="17.5" r="3.2" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="17.5" cy="17.5" r="3.2" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M8.6 15 L19 3 M15.4 15 L5 3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+    streamer: '<path d="M3 17 L4.5 7 L9 11.5 L12 4.5 L15 11.5 L19.5 7 L21 17 Z"/>',
+    moment: '<path d="M13.5 2 L5 13.5 H11 L9.5 22 L19 9.5 H13 Z"/>',
+  };
+  // illustration : chaque type a sa mise en scène pour qu'on ne les confonde pas
+  function art(card) {
+    const img = url(card.image), av = url(card.avatar), t = card.type;
+    const ph = '<div class="pic ph"><svg viewBox="0 0 24 24" fill="#fff">' + (PH[t] || PH.moment) + '</svg></div>';
+    if (t === 'clip') {                    // bobine : perforations, ▶ et durée
+      const dur = (card.info || []).find(i => /dur/i.test(i[0]));
+      return (img ? '<div class="pic" style="background-image:url(' + img + ')"></div>' : ph)
+        + '<div class="film t"></div><div class="film b"></div>'
+        + '<div class="play"><svg viewBox="0 0 24 24" fill="#fff"><path d="M8 5 L19 12 L8 19 Z"/></svg></div>'
+        + (dur ? '<span class="dur">' + esc(dur[1]) + '</span>' : '');
+    }
+    if (t === 'clipper') {                 // viseur de caméra + le clippeur en grand
+      return (img ? '<div class="pic" style="background-image:url(' + img + ')"></div>' : ph)
+        + '<div class="shade"></div><div class="vf"></div><span class="rec"><i></i>REC</span>'
+        + (av ? '<div class="av big" style="background-image:url(' + av + ')"></div>' : '');
+    }
+    if (t === 'viewer' || t === 'moderateur') {   // carte d'identité : portrait rond sur fond flouté
+      return '<div class="pic id">' + (img ? '<i class="bd" style="background-image:url(' + img + ')"></i>' : '') + '</div>'
+        + (img ? '<div class="portrait" style="background-image:url(' + img + ')"></div>'
+               : '<div class="portrait ph"><svg viewBox="0 0 24 24" fill="#fff">' + PH[t] + '</svg></div>')
+        + (t === 'moderateur' ? '<div class="badge"><svg viewBox="0 0 24 24" fill="currentColor">' + TICON.moderateur + '</svg></div>' : '');
+    }
+    return (img ? '<div class="pic" style="background-image:url(' + img + ')"></div>' : ph)
+      + (av ? '<div class="av" style="background-image:url(' + av + ')"></div>' : '');
+  }
   const SWORD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.5 17.5 L3 6 V3 H6 L17.5 14.5"/><path d="M13 19 L19 13 M16 16 L20 20 M19 21 L21 19"/></svg>';
   const SHIELD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 L20 6 V12 C20 16.5 16.5 19.8 12 21 C7.5 19.8 4 16.5 4 12 V6 Z"/></svg>';
 
@@ -37,20 +71,17 @@
     opts = opts || {};
     const r = RAR[card.rarity] ? card.rarity : 'base';
     const el = document.createElement('div');
-    el.className = 'tcg r-' + r + (opts.locked ? ' locked' : '');
+    el.className = 'tcg r-' + r + ' t-' + (TYPES[card.type] ? card.type : 'moment') + (opts.locked ? ' locked' : '');
     if (opts.width) el.style.setProperty('--w', opts.width + 'px');
     const max = card.copies || 0;
     const ser = card.serial ? (max === 1 ? '1 / 1' : '#' + card.serial + ' / ' + max) : (max === 1 ? 'Unique' : max + ' ex.');
     const info = (card.info || []).slice(0, 2).map(i => '<div><span>' + esc(i[0]) + '</span><b>' + esc(i[1]) + '</b></div>').join('');
-    const img = url(card.image);
     el.innerHTML = '<div class="tcg-face"><div class="tcg-in">'
-      + '<div class="tcg-top"><span class="tcg-type">' + esc(TYPES[card.type] || card.type) + '</span>'
+      + '<div class="tcg-top"><span class="tcg-type"><svg viewBox="0 0 24 24" fill="currentColor">' + (TICON[card.type] || TICON.moment) + '</svg>' + esc(TYPES[card.type] || card.type) + '</span>'
       + '<span class="tcg-rar"><svg viewBox="0 0 24 24" fill="currentColor">' + GEM[r] + '</svg>' + RAR[r].name + '</span></div>'
       + '<div class="tcg-title" title="' + esc(card.title) + '">' + esc(card.title) + '</div>'
       + '<div class="tcg-sub">' + esc(card.subtitle) + '</div>'
-      + '<div class="tcg-art">' + (img ? '<div class="pic" style="background-image:url(' + img + ')"></div>'
-                                      : '<div class="pic ph"><svg viewBox="0 0 24 24" fill="#fff">' + (PH[card.type] || PH.moment) + '</svg></div>')
-      + (url(card.avatar) ? '<div class="av" style="background-image:url(' + url(card.avatar) + ')"></div>' : '') + '</div>'
+      + '<div class="tcg-art">' + art(card) + '</div>'
       + (info ? '<div class="tcg-info">' + info + '</div>' : '')
       + '<div class="tcg-flavor">' + esc(card.flavor).replace(/\n/g, '<br>') + '</div>'
       + (card.link && /^https:\/\//.test(card.link) ? '<a class="tcg-act" href="' + esc(card.link) + '" target="_blank" rel="noopener">' + esc(card.link_label || 'Voir') + '</a>' : '')
