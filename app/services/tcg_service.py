@@ -224,7 +224,7 @@ async def _follow_date(session, broadcaster_id: str, user_id: str):
 BOT_NAMES = {"streamelements", "nightbot", "streamlabs", "moobot", "fossabot", "wizebot", "sery_bot", "soundalerts",
              "commanderroot", "streamforlovebot", "kofistreambot", "botrixoficial", "own3d", "blerp", "pokemoncommunitygame"}
 # Les viewers « normaux » se répartissent entre Commune et Épique selon leur rang.
-VIEWER_TIERS = [("epique", 0.10), ("rare", 0.30)]   # top 10 % épique, 30 % suivants rare, le reste commune
+VIEWER_TIERS = [("rare", 0.40)]   # non-VIP : top 40 % Rare, le reste Commune (Épique réservé aux VIP)
 
 
 def is_bot_name(name: str) -> bool:
@@ -233,7 +233,7 @@ def is_bot_name(name: str) -> bool:
 
 
 def viewer_rarities(scores: dict, roles: dict) -> dict:
-    """Modo → Légendaire, VIP → Épique, les autres entre Commune et Épique selon leur rang (score)."""
+    """Modo → Légendaire, VIP → Épique, les autres Commune ou Rare selon leur rang (score)."""
     out = {k: "legendaire" for k, r in roles.items() if r == "mod"}
     out.update({k: "epique" for k, r in roles.items() if r == "vip"})
     rest = sorted((k for k in scores if k not in out), key=lambda k: -scores[k])

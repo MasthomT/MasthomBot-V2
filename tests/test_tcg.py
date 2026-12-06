@@ -85,8 +85,8 @@ def test_viewer_rarities_roles_and_range():
     r = viewer_rarities(scores, roles)
     assert r["0"] == "legendaire" and r["1"] == "epique"
     others = {k: v for k, v in r.items() if k not in roles}
-    assert set(others.values()) <= {"commune", "rare", "epique"}
-    assert others["19"] == "epique" and others["2"] == "commune"
+    assert set(others.values()) <= {"commune", "rare"}          # Épique réservé aux VIP
+    assert others["19"] == "rare" and others["2"] == "commune"
     # sub > follow > fraîcheur
     assert viewer_score(12, 100, 1) > viewer_score(0, 300, 1)
     assert viewer_score(0, 100, 1) > viewer_score(0, 100, 300)
