@@ -32,6 +32,7 @@ KINDS = {
     "ultimate": {"name": "Booster Ultimate", "guarantee": ["legendaire"]},
 }
 CARDS_PER_BOOSTER = 5
+TROPHY_TIERS = ("Standard", "Bronze", "Argent", "Or", "Platine", "Diamant")
 ORDER = T.RARITY_KEYS                      # base → unique
 CHANCE = {r[0]: r[3] for r in T.RARITIES}
 
@@ -40,6 +41,7 @@ DEFAULT_CONFIG = {
                "prompt": "Un booster de 5 cartes du TCG Fel-X par live ! Ouvre-le sur fel-x.icu ou avec !ouvrir pendant le live."},
     "podium": {"1": "premium", "2": "xl", "3": "booster"},
     "sub": {"t1": "xl", "t2": "premium", "t3": "deluxe"},
+    "trophy": {"Standard": "booster", "Bronze": "booster", "Argent": "xl", "Or": "premium", "Platine": "deluxe", "Diamant": "ultimate"},
     "gifts": [[1, "booster"], [5, "premium"], [10, "deluxe"], [20, "ultimate"]],      # [à partir de N subs offerts, booster]
     "bits": [[100, "booster"], [500, "xl"], [1000, "premium"], [5000, "deluxe"], [10000, "ultimate"]],
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
@@ -109,6 +111,8 @@ def clean_config(new: dict, current: dict) -> dict:
         cfg["podium"] = {p: kind(new["podium"].get(p)) for p in ("1", "2", "3")}
     if isinstance(new.get("sub"), dict):
         cfg["sub"] = {t: kind(new["sub"].get(t)) for t in ("t1", "t2", "t3")}
+    if isinstance(new.get("trophy"), dict):
+        cfg["trophy"] = {t: kind(new["trophy"].get(t)) for t in TROPHY_TIERS}
     for key in ("gifts", "bits"):
         if isinstance(new.get(key), list):
             tiers = [[max(1, int(a)), kind(b)] for a, b in new[key] if kind(b)]
@@ -329,6 +333,19 @@ async def on_podium(position: int, user_id: str, user_name: str, announce: bool 
     if announce:
         await _say(f"@{user_name} {text}")
     return text
+
+
+async def on_trophy(user_id: str, user_name: str, tier: str, label: str) -> str:
+    """Un trophée gagné = un booster, plus rare selon le palier du trophée. Renvoie le texte à ajouter à l'annonce."""
+    try:
+        cfg = await get_config()
+        kind = cfg["trophy"].get(tier or "Standard", cfg["trophy"].get("Standard", ""))
+        if not kind or not await grant_booster(user_id, user_name, kind, f"trophée {label}"):
+            return ""
+        return f"🃏 +1 {KINDS[kind]['name']}"
+    except Exception as e:
+        logger.error(f"❌ [TCG] Booster de trophée non donné à {user_name} : {e}")
+        return ""
 
 
 async def on_sub(user_id: str, user_name: str, tier: str):

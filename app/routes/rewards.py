@@ -9,6 +9,7 @@ from app.services.twitch_service import twitch_bot
 from app.core.config import settings
 from app.core.database import get_db_connection
 from app.core.security import require_admin
+from app.services.trophy_engine import trophy_booster, TCG_CONDITIONS
 
 logger = logging.getLogger("masthbot.rewards")
 router = APIRouter(prefix="/admin", tags=["rewards"], dependencies=[Depends(require_admin)])
@@ -102,6 +103,7 @@ async def award_trophy_manual(request: Request, username: str = Form(...), troph
             
             cursor_tr = await conn.execute("SELECT label, icon, tier, reward_exp FROM trophy_list WHERE id = $1", (trophy_id,))
             trophy = await cursor_tr.fetchone()
+        booster_txt = await trophy_booster(viewer['twitch_id'], viewer['username'], trophy['tier'], trophy['label'])
         
         # 1. Overlay OBS
         await trigger_overlay_event({
@@ -121,6 +123,8 @@ async def award_trophy_manual(request: Request, username: str = Form(...), troph
                 msg = f"✨ DING ! @{viewer['username']} vient de recevoir le Haut Fait {emoji} {trophy['label']} {trophy['icon']} ! GG ! 🎉"
                 if trophy['reward_exp'] and trophy['reward_exp'] > 0:
                     msg += f" (+{trophy['reward_exp']} EXP)"
+                if booster_txt:
+                    msg += f" {booster_txt} à ouvrir sur fel-x.icu/cartes"
                 await channel.send(msg)
         except Exception as e:
             logger.error(f"❌ Erreur annonce chat trophée (Manuel) : {e}")
@@ -197,13 +201,15 @@ async def sync_auto_trophies():
                 c_type = trophy['condition_type'].lower().strip()
                 c_val = trophy['condition_value']
 
-                base_query = "SELECT v.twitch_id FROM viewers v"
+                base_query = "SELECT v.twitch_id, v.username FROM viewers v"
                 joins = " LEFT JOIN viewer_trophies vt ON v.twitch_id = vt.twitch_id AND vt.trophy_id = $1"
                 where_clause = ""
                 params = [t_id]
                 target_value = c_val
 
-                if c_type == 'level':
+                if c_type in TCG_CONDITIONS:
+                    where_clause = f"v.twitch_id IN ({TCG_CONDITIONS[c_type]})"
+                elif c_type == 'level':
                     target_value = int(100 * (c_val ** 2.2)) 
                     where_clause = "v.points >= $2"
                 elif c_type == 'points':
@@ -275,6 +281,7 @@ async def sync_auto_trophies():
 
                         for v in eligible_viewers:
                             await conn.execute("INSERT INTO viewer_trophies (twitch_id, trophy_id, earned_at) VALUES ($1, $2, NOW())", (str(v['twitch_id']), t_id))
+                            await trophy_booster(v['twitch_id'], v['username'], trophy['tier'], trophy['label'])
                             new_awards_count += 1
 
                     except Exception as loop_error:

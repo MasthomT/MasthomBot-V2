@@ -249,6 +249,16 @@
                                             <option value="poll_votes_count">Voter X fois aux sondages</option>
                                             <option value="questions_asked_count">Poser X questions à la FAQ</option>
                                         </optgroup>
+
+                                        <optgroup label="🃏 Cartes TCG Fel-X">
+                                            <option value="tcg_cards_owned">Posséder X cartes différentes</option>
+                                            <option value="tcg_copies_owned">Posséder X cartes au total</option>
+                                            <option value="tcg_boosters_opened">Ouvrir X boosters</option>
+                                            <option value="tcg_drops">Attraper X cartes sauvages (drops)</option>
+                                            <option value="tcg_epiques">Posséder X cartes Épique ou mieux</option>
+                                            <option value="tcg_legendaires">Posséder X cartes Légendaire ou 1 of 1</option>
+                                            <option value="tcg_uniques">Posséder X cartes 1 of 1</option>
+                                        </optgroup>
                                     </select>
                                 </div>
                                 <!-- Valeur cible -->
@@ -260,6 +270,7 @@
                                 <div class="bg-amber-500/10 rounded-xl p-2 border border-amber-500/30 text-center">
                                     <label class="block text-[9px] font-black text-amber-400 uppercase mb-1"><i class="fas fa-gift"></i> EXP Bonus</label>
                                     <input type="number" name="reward_exp" id="form_reward_exp" value="0" class="w-full bg-transparent border-b border-amber-500/50 text-center text-lg font-black text-amber-400 outline-none" placeholder="+1000">
+                                    <p class="text-[9px] text-amber-300/70 mt-1">+ un booster TCG selon le palier (<a href="/admin/tcg" class="underline">réglable ici</a>)</p>
                                 </div>
                             </div>
                         </div>
