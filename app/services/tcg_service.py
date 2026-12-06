@@ -697,7 +697,7 @@ async def sync_all() -> dict:
 
         # ── Streamer : la carte signature, en 3 versions ──
         years = max(1, (now - created).days // 365)
-        for r, atk, dfn in (("epique", 820, 760), ("legendaire", 905, 870), ("unique", 999, 999)):
+        for r, atk, dfn in (("epique", 820, 760), ("legendaire", 905, 870), ("mythique", 950, 935), ("unique", 999, 999)):
             cards.append(dict(
                 type="streamer", ref=f"streamer-{r}", title=channel_name, subtitle="Streamer · la carte signature",
                 image=me.get("offline_image_url") or me.get("profile_image_url", ""), avatar=me.get("profile_image_url", ""),

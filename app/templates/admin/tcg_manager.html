@@ -121,6 +121,21 @@
                     </div>
                 </div>
                 <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white"><i class="fas fa-recycle text-teal-300 mr-1"></i>Recyclage des doubles</h3>
+                    <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="recycle.enabled"> Les viewers peuvent recycler leurs doubles sur fel-x.icu</label>
+                    <p class="text-[11px] text-slate-500">L'exemplaire recyclé est détruit (son numéro repart dans les boosters) et le viewer gagne des éclats selon la rareté. Il garde toujours au moins un exemplaire.</p>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div><label class="lbl">Éclats · Base</label><input type="number" min="0" class="inp" data-c="recycle.shards.base"></div>
+                        <div><label class="lbl">Éclats · Commune</label><input type="number" min="0" class="inp" data-c="recycle.shards.commune"></div>
+                        <div><label class="lbl">Éclats · Rare</label><input type="number" min="0" class="inp" data-c="recycle.shards.rare"></div>
+                        <div><label class="lbl">Éclats · Épique</label><input type="number" min="0" class="inp" data-c="recycle.shards.epique"></div>
+                        <div><label class="lbl">Éclats · Légendaire</label><input type="number" min="0" class="inp" data-c="recycle.shards.legendaire"></div>
+                        <div><label class="lbl">Éclats · Mythique</label><input type="number" min="0" class="inp" data-c="recycle.shards.mythique"></div>
+                    </div>
+                    <div><label class="lbl">Boosters à échanger contre des éclats (coût en éclats)</label><div id="tiers-shop" class="space-y-2"></div></div>
+                    <div><label class="lbl">Éclats des viewers (modifiable)</label><div id="shardList" class="text-xs max-h-60 overflow-y-auto"></div></div>
+                </div>
+                <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-people-arrows text-emerald-300 mr-1"></i>Raids</h3>
                     <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="raid.enabled"> Cartes pour les raids</label>
                     <label class="flex items-center gap-2 text-sm"><input type="checkbox" data-c="raid.raider_card_per_viewer"> Le streamer qui raide gagne 1 carte par viewer amené (en boosters de 5 + le reste en cartes à découvrir)</label>
@@ -413,6 +428,13 @@
         box.querySelector('[data-add]').onclick = () => { const cur = readTiers(id); cur.push([cur.length ? cur[cur.length - 1][0] * 2 : 1, 'booster']); tierRows(id, cur); };
     }
     const readTiers = (id) => [...$(id).querySelectorAll('.tier')].map(r => [+r.querySelector('input').value, r.querySelector('select').value]);
+    async function loadShards() {
+        const v = (await api('/admin/api/tcg/shards')).viewers;
+        $('shardList').innerHTML = v.length ? '<table class="w-full">' + v.map(x => '<tr class="border-t border-slate-800"><td class="py-1">' + esc(x.owner_name)
+            + '</td><td class="text-slate-400">' + x.recycled + ' recyclée(s)</td><td class="text-right"><input type="number" min="0" class="inp w-24 text-right" value="' + x.shards
+            + '" data-owner="' + esc(x.owner_id) + '"> éclats</td></tr>').join('') + '</table>' : '<p class="text-slate-500">Personne n\'a encore recyclé de carte.</p>';
+        $('shardList').querySelectorAll('input[data-owner]').forEach(i => i.onchange = async () => { await send('PUT', '/admin/api/tcg/shards/' + encodeURIComponent(i.dataset.owner), { shards: +i.value }); loadShards(); });
+    }
     async function loadGain() {
         const j = await api('/admin/api/tcg/config');
         gcfg = j.config; KINDS = j.kinds;
@@ -423,7 +445,8 @@
             const v = getp(gcfg, i.dataset.c);
             if (i.type === 'checkbox') i.checked = !!v; else i.value = v == null ? '' : v;
         });
-        tierRows('tiers-gifts', gcfg.gifts); tierRows('tiers-bits', gcfg.bits);
+        tierRows('tiers-gifts', gcfg.gifts); tierRows('tiers-bits', gcfg.bits); tierRows('tiers-shop', gcfg.recycle.shop);
+        loadShards();
         $('rewardState').textContent = gcfg.reward.reward_id ? 'Récompense créée sur Twitch.' : "Pas encore créée sur Twitch : coche « Active » et enregistre.";
         $('hist').innerHTML = j.history.length ? '<table class="w-full">' + j.history.map(h => '<tr class="border-t border-slate-800"><td class="py-1">' + esc(h.owner_name) + '</td><td>' + esc(h.name)
             + '</td><td class="text-slate-400">' + esc(h.source) + '</td><td class="text-slate-400 text-right">' + new Date(h.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
@@ -431,7 +454,7 @@
     }
     $('btnSaveCfg').onclick = async () => {
         document.querySelectorAll('#tab-gain [data-c]').forEach(i => setp(gcfg, i.dataset.c, i.type === 'checkbox' ? i.checked : (i.type === 'number' ? +i.value : i.value)));
-        gcfg.gifts = readTiers('tiers-gifts'); gcfg.bits = readTiers('tiers-bits');
+        gcfg.gifts = readTiers('tiers-gifts'); gcfg.bits = readTiers('tiers-bits'); gcfg.recycle.shop = readTiers('tiers-shop');
         const j = await send('PUT', '/admin/api/tcg/config', { config: gcfg });
         await loadGain();
         alert('Réglages enregistrés.' + (j.twitch ? '\nTwitch : ' + j.twitch.message : ''));

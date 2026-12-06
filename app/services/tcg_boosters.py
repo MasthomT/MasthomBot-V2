@@ -32,6 +32,7 @@ KINDS = {
     "ultimate": {"name": "Booster Ultimate", "guarantee": ["legendaire"]},
 }
 CARDS_PER_BOOSTER = 5
+RECYCLABLE = ("base", "commune", "rare", "epique", "legendaire", "mythique")      # une 1 of 1 n'a jamais de double
 TROPHY_TIERS = ("Standard", "Bronze", "Argent", "Or", "Platine", "Diamant")
 ORDER = T.RARITY_KEYS                      # base → unique
 CHANCE = {r[0]: r[3] for r in T.RARITIES}
@@ -47,6 +48,9 @@ DEFAULT_CONFIG = {
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
     "drop": {"enabled": True, "interval_min": 20, "window_sec": 60, "command": "droptcg"},
     "open_command": "ouvrir",
+    # recycler un double : l'exemplaire est détruit (son numéro repart dans les boosters), le viewer gagne des éclats
+    "recycle": {"enabled": True, "shards": {"base": 1, "commune": 2, "rare": 5, "epique": 15, "legendaire": 40, "mythique": 100},
+                "shop": [[30, "booster"], [100, "xl"]]},
 }
 
 _lock = asyncio.Lock()          # tirages / attributions de numéros de série
@@ -76,6 +80,11 @@ async def ensure_tables():
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_config (id INTEGER PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}')")
         await db.execute("INSERT INTO tcg_config (id, data) VALUES (1, '{}') ON CONFLICT (id) DO NOTHING")
         # qui a vraiment parlé (message qui n'est pas une commande) pendant chaque live : giveaway et cadeau à tous
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_shards (owner_id TEXT PRIMARY KEY, owner_name TEXT NOT NULL DEFAULT '', "
+                         "shards INTEGER NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_recycled (id SERIAL PRIMARY KEY, owner_id TEXT NOT NULL, owner_name TEXT NOT NULL DEFAULT '', "
+                         "card_id INTEGER NOT NULL, serial INTEGER NOT NULL, rarity TEXT NOT NULL, shards INTEGER NOT NULL, "
+                         "created_at TIMESTAMPTZ NOT NULL DEFAULT now())")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_talkers (live_id TEXT NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, "
                          "first_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (live_id, user_id))")
     _ready = True
@@ -126,6 +135,13 @@ def clean_config(new: dict, current: dict) -> dict:
         cmd = str(d.get("command") or "droptcg").strip().lstrip("!").lower()
         cfg["drop"] = {"enabled": bool(d.get("enabled")), "interval_min": max(2, min(240, int(d.get("interval_min") or 20))),
                        "window_sec": max(10, min(600, int(d.get("window_sec") or 60))), "command": cmd[:25] or "droptcg"}
+    if isinstance(new.get("recycle"), dict):
+        r = new["recycle"]
+        vals = r.get("shards") if isinstance(r.get("shards"), dict) else {}
+        shop = [[max(1, int(a)), kind(b)] for a, b in (r.get("shop") or []) if kind(b)]
+        cfg["recycle"] = {"enabled": bool(r.get("enabled")),
+                          "shards": {k: max(0, min(10_000, int(vals.get(k, cfg["recycle"]["shards"].get(k, 0)) or 0))) for k in RECYCLABLE},
+                          "shop": sorted({b: [a, b] for a, b in shop}.values())}
     if new.get("open_command"):
         cfg["open_command"] = str(new["open_command"]).strip().lstrip("!").lower()[:25] or "ouvrir"
     return cfg
@@ -333,6 +349,94 @@ async def on_podium(position: int, user_id: str, user_name: str, announce: bool 
     if announce:
         await _say(f"@{user_name} {text}")
     return text
+
+
+# ─────────────────────────── recyclage des doubles ───────────────────────────
+async def get_shards(owner_id: str) -> int:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        row = await (await db.execute("SELECT shards FROM tcg_shards WHERE owner_id = $1", (str(owner_id),))).fetchone()
+    return row["shards"] if row else 0
+
+
+async def _recycle_one(db, owner_id: str, copy_id: int, values: dict) -> int:
+    """Détruit un exemplaire en double (il en reste au moins un autre, déjà retourné). Renvoie les éclats gagnés."""
+    row = await (await db.execute(
+        "SELECT k.id, k.card_id, k.serial, k.owner_name, k.revealed, c.rarity, c.title FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
+        "WHERE k.id = $1 AND k.owner_id = $2", (copy_id, str(owner_id)))).fetchone()
+    if not row or row["revealed"] is False:
+        raise ValueError("Cette carte n'est pas dans ta collection.")
+    if row["rarity"] not in RECYCLABLE:
+        raise ValueError("Cette carte ne se recycle pas.")
+    others = await (await db.execute("SELECT count(*) AS n FROM tcg_copies WHERE owner_id = $1 AND card_id = $2 AND id <> $3 AND revealed IS NOT FALSE",
+                                     (str(owner_id), row["card_id"], copy_id))).fetchone()
+    if not others["n"]:
+        raise ValueError(f"Tu n'as qu'un exemplaire de « {row['title']} » : on ne recycle que les doubles.")
+    gain = int(values.get(row["rarity"], 0))
+    await db.execute("DELETE FROM tcg_copies WHERE id = $1", (copy_id,))
+    await db.execute("INSERT INTO tcg_recycled (owner_id, owner_name, card_id, serial, rarity, shards) VALUES ($1, $2, $3, $4, $5, $6)",
+                     (str(owner_id), row["owner_name"], row["card_id"], row["serial"], row["rarity"], gain))
+    await db.execute("INSERT INTO tcg_shards (owner_id, owner_name, shards) VALUES ($1, $2, $3) ON CONFLICT (owner_id) DO UPDATE "
+                     "SET shards = tcg_shards.shards + EXCLUDED.shards, owner_name = EXCLUDED.owner_name, updated_at = now()",
+                     (str(owner_id), row["owner_name"], gain))
+    return gain
+
+
+async def recycle(owner_id: str, copy_ids: list) -> dict:
+    cfg = (await get_config())["recycle"]
+    if not cfg["enabled"]:
+        raise ValueError("Le recyclage est fermé pour le moment.")
+    await ensure_tables()
+    gained = 0
+    async with _lock:
+        async with get_db_connection() as db:
+            for cid in copy_ids:
+                gained += await _recycle_one(db, owner_id, int(cid), cfg["shards"])
+    total = await get_shards(owner_id)
+    logger.info(f"♻️ [TCG] {owner_id} recycle {len(copy_ids)} double(s) : +{gained} éclats ({total}).")
+    return {"recycled": len(copy_ids), "gained": gained, "shards": total}
+
+
+async def recycle_all(owner_id: str) -> dict:
+    """Tous les doubles d'un coup : on garde le plus petit numéro de chaque carte."""
+    await ensure_tables()
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT k.id FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id WHERE k.owner_id = $1 AND k.revealed IS NOT FALSE "
+                               "AND c.rarity = ANY($2::text[]) AND k.serial > (SELECT min(serial) FROM tcg_copies m WHERE m.owner_id = k.owner_id "
+                               "AND m.card_id = k.card_id AND m.revealed IS NOT FALSE)", (str(owner_id), list(RECYCLABLE)))
+        ids = [r["id"] for r in await cur.fetchall()]
+    if not ids:
+        raise ValueError("Tu n'as aucun double à recycler.")
+    return await recycle(owner_id, ids)
+
+
+async def buy_with_shards(owner_id: str, kind: str) -> dict:
+    cfg = (await get_config())["recycle"]
+    cost = next((a for a, b in cfg["shop"] if b == kind), None)
+    if cost is None:
+        raise ValueError("Ce booster ne s'échange pas contre des éclats.")
+    await ensure_tables()
+    async with get_db_connection() as db:
+        row = await (await db.execute("UPDATE tcg_shards SET shards = shards - $1, updated_at = now() WHERE owner_id = $2 AND shards >= $1 "
+                                      "RETURNING shards, owner_name", (cost, str(owner_id)))).fetchone()
+    if not row:
+        raise ValueError(f"Il te faut {cost} éclats pour un {KINDS[kind]['name']}.")
+    await grant_booster(owner_id, row["owner_name"], kind, "éclats recyclés")
+    return {"shards": row["shards"], "kind": kind, "name": KINDS[kind]["name"]}
+
+
+async def shard_balances() -> list:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT s.owner_id, s.owner_name, s.shards, (SELECT count(*) FROM tcg_recycled r WHERE r.owner_id = s.owner_id) AS recycled "
+                               "FROM tcg_shards s ORDER BY s.shards DESC")
+        return [dict(r) for r in await cur.fetchall()]
+
+
+async def set_shards(owner_id: str, shards: int):
+    await ensure_tables()
+    async with get_db_connection() as db:
+        await db.execute("UPDATE tcg_shards SET shards = $1, updated_at = now() WHERE owner_id = $2", (max(0, int(shards)), str(owner_id)))
 
 
 async def on_trophy(user_id: str, user_name: str, tier: str, label: str) -> str:

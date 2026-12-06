@@ -178,8 +178,36 @@ from app.services import tcg_boosters as B  # noqa: E402
 
 @public_router.get("/api/tcg/me")
 async def api_me(identity: ViewerIdentity = Depends(require_viewer)):
+    rc = (await B.get_config())["recycle"]
     return {"boosters": await B.list_boosters(identity.user_id), "hidden": await B.hidden_cards(identity.user_id),
-            "kinds": {k: v["name"] for k, v in B.KINDS.items()}, "live": await B._is_live(), "show_rarities": list(B.SHOW_RARITIES)}
+            "kinds": {k: v["name"] for k, v in B.KINDS.items()}, "live": await B._is_live(), "show_rarities": list(B.SHOW_RARITIES),
+            "recycle": {"enabled": rc["enabled"], "values": rc["shards"], "shards": await B.get_shards(identity.user_id),
+                        "shop": [{"cost": a, "kind": b, "name": B.KINDS[b]["name"]} for a, b in rc["shop"]]}}
+
+
+@public_router.post("/api/tcg/recycle/{copy_id}")
+async def api_recycle(copy_id: int, identity: ViewerIdentity = Depends(require_viewer)):
+    """Recycler un exemplaire en double contre des éclats."""
+    try:
+        return await B.recycle(identity.user_id, [copy_id])
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.post("/api/tcg/recycle-all")
+async def api_recycle_all(identity: ViewerIdentity = Depends(require_viewer)):
+    try:
+        return await B.recycle_all(identity.user_id)
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.post("/api/tcg/shards/buy/{kind}")
+async def api_shards_buy(kind: str, identity: ViewerIdentity = Depends(require_viewer)):
+    try:
+        return await B.buy_with_shards(identity.user_id, kind)
+    except ValueError as e:
+        _err(e)
 
 
 @public_router.post("/api/tcg/boosters/{booster_id}/open")
@@ -222,6 +250,21 @@ async def overlay_page(request: Request):
 @admin_router.get("/admin/api/tcg/config")
 async def admin_config():
     return {"config": await B.get_config(), "kinds": {k: v["name"] for k, v in B.KINDS.items()}, "history": await B.history(60)}
+
+
+@admin_router.get("/admin/api/tcg/shards")
+async def admin_shards():
+    return {"viewers": await B.shard_balances()}
+
+
+class ShardsPayload(BaseModel):
+    shards: int
+
+
+@admin_router.put("/admin/api/tcg/shards/{owner_id}")
+async def admin_set_shards(owner_id: str, p: ShardsPayload):
+    await B.set_shards(owner_id, p.shards)
+    return {"viewers": await B.shard_balances()}
 
 
 class ConfigPayload(BaseModel):
