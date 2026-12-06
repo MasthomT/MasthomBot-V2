@@ -376,7 +376,40 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
     if word == cfg["open_command"]:
         await open_on_stream(uid, display)
         return True
+    if word in INFO_COMMANDS:
+        await say_status(uid, display)
+        return True
     return False
+
+
+INFO_COMMANDS = ("cartes", "tcg")
+_info_last: dict = {}
+
+
+async def say_status(user_id: str, display: str):
+    """!cartes : où en est le viewer (cartes, boosters à ouvrir, cartes à découvrir)."""
+    uid = str(user_id)
+    if time.time() - _info_last.get(uid, 0) < 20:      # anti-spam
+        return
+    _info_last[uid] = time.time()
+    async with get_db_connection() as db:
+        row = await (await db.execute(
+            "SELECT count(*) FILTER (WHERE k.revealed) AS cards, count(DISTINCT k.card_id) FILTER (WHERE k.revealed) AS diff, "
+            "count(*) FILTER (WHERE k.revealed AND c.rarity IN ('rare','epique','legendaire','unique')) AS rares, "
+            "count(*) FILTER (WHERE NOT k.revealed) AS hidden "
+            "FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id WHERE k.owner_id = $1", (uid,))).fetchone()
+        packs = (await (await db.execute("SELECT count(*) AS n FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL", (uid,))).fetchone())["n"]
+    cfg = await get_config()
+    if not row["cards"] and not packs and not row["hidden"]:
+        await _say(f"🃏 @{display} tu n'as pas encore de cartes Fel-X ! Gagne des boosters avec la récompense « {cfg['reward']['title']} », "
+                   f"le podium, les subs et les bits, ou attrape les drops avec !{'DropTCG' if cfg['drop']['command'] == 'droptcg' else cfg['drop']['command']}. ➜ fel-x.icu/cartes")
+        return
+    parts = [f"{row['cards']} carte{'s' if row['cards'] > 1 else ''} ({row['diff']} différente{'s' if row['diff'] > 1 else ''}, dont {row['rares']} Rare ou mieux)"]
+    if packs:
+        parts.append(f"{packs} booster{'s' if packs > 1 else ''} à ouvrir (!{cfg['open_command']})")
+    if row["hidden"]:
+        parts.append(f"{row['hidden']} carte{'s' if row['hidden'] > 1 else ''} à découvrir")
+    await _say(f"🃏 @{display} : " + " · ".join(parts) + " ➜ fel-x.icu/cartes")
 
 
 # ─────────────────────────── récompense « booster du jour » ───────────────────────────
