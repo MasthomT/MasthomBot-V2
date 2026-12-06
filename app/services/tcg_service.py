@@ -532,7 +532,7 @@ async def sync_all() -> dict:
                 type="clip", ref=c["id"], title=c["title"].strip() or "Clip sans titre", subtitle=game,
                 image=c.get("thumbnail_url", ""), avatar=(users.get(c["creator_id"]) or {}).get("profile_image_url", ""),
                 info=[["Vues", fmt_int(c["view_count"])], ["Durée", f"{dur // 60}:{dur % 60:02d}"]],
-                flavor=f"Clippé par {c['creator_name']} le {fr_date(c['created_at'])}.\n{fmt_int(c['view_count'])} vues au tirage." + (f"\nSur {game}." if game else ""),
+                flavor=f"Clippé par {c['creator_name']} le {fr_date(c['created_at'])}.\n{fmt_int(c['view_count'])} vues au tirage.",   # le jeu est déjà en sous-titre
                 link=c.get("url", ""), link_label="Replay", rarity=rar[c["id"]], score=c["view_count"],
                 attack=power(pv[c["id"]], rar[c["id"]], c["id"] + "a"), defense=power(pa[c["id"]], rar[c["id"]], c["id"] + "d")))
 
