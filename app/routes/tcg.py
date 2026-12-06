@@ -297,7 +297,7 @@ async def admin_giveaway_cancel():
 
 @admin_router.get("/admin/api/tcg/present")
 async def admin_present():
-    """Ceux qui recevraient le cadeau à tous : ils ont parlé pendant ce live et sont encore dans le t'chat."""
+    """Ceux qui recevraient le cadeau à tous : ils ont parlé pendant ce live (même partis depuis)."""
     people = await B.present_viewers()
     return {"live": await B._is_live(), "count": len(people), "names": [n for _, n in people]}
 

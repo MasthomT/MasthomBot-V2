@@ -13,7 +13,6 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import aiohttp
 
 from app.core.config import settings
 from app.core.database import get_db_connection
@@ -489,18 +488,9 @@ def giveaway_state() -> dict | None:
 
 # ─────────────────────────── booster pour tous les présents ───────────────────────────
 async def present_viewers() -> list:
-    """Ceux qui ont PARLÉ dans le t'chat pendant ce live et y sont encore (liste Twitch des connectés), sans streamer ni bots."""
-    talk = await talkers()
-    if not talk:
-        return []
+    """Ceux qui ont PARLÉ dans le t'chat pendant ce live (même s'ils sont partis depuis), sans streamer ni bots."""
     bid = settings.TWITCH_BROADCASTER_ID
-    try:
-        async with aiohttp.ClientSession() as s:
-            here = {r["user_id"] for r in await T._paged(s, "chat/chatters", [("broadcaster_id", bid), ("moderator_id", bid)])}
-    except Exception as e:      # liste des connectés indisponible : on garde ceux qui ont parlé
-        logger.warning(f"⚠️ [TCG] Liste des connectés indisponible ({e}) : cadeau à tous ceux qui ont parlé pendant le live.")
-        here = set(talk)
-    out = {u: n for u, n in talk.items() if u in here and u != bid}
+    out = {u: n for u, n in (await talkers()).items() if u != bid}
     return sorted(out.items(), key=lambda x: x[1].lower())
 
 
@@ -514,7 +504,7 @@ async def give_everyone(kind: str) -> dict:
         raise ValueError("Personne n'a encore parlé dans le t'chat pendant ce live.")
     for uid, name in people:
         await grant_booster(uid, name, kind, "cadeau à tous")
-    await _say(f"🎁 Cadeau ! Les {len(people)} personnes qui discutent dans le t'chat reçoivent un {KINDS[kind]['name']} ! "
+    await _say(f"🎁 Cadeau ! Les {len(people)} personnes qui ont discuté dans le t'chat pendant le live reçoivent un {KINDS[kind]['name']} ! "
                f"Ouvrez-le sur fel-x.icu/cartes ou avec !{(await get_config())['open_command']}.")
     return {"given": len(people), "kind": KINDS[kind]["name"]}
 _info_last: dict = {}
