@@ -398,11 +398,7 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
     if g and not g.get("done") and word == g["command"]:
         if uid == settings.TWITCH_BROADCASTER_ID or T.is_bot_name(name) or uid in g["entries"]:
             return True
-        if uid in (await talkers()):        # seulement ceux qui parlent vraiment dans le t'chat
-            g["entries"][uid] = display
-        elif uid not in g["refused"]:
-            g["refused"].add(uid)
-            await _say(f"@{display} pour participer au giveaway, discute d'abord un peu dans le t'chat 😉 puis retape !{g['command']}.")
+        g["entries"][uid] = display          # tout le monde peut participer (le « a parlé » ne vaut que pour le cadeau à tous)
         return True
     return False
 
@@ -433,7 +429,7 @@ async def start_giveaway(kind: str, winners: int, duration_sec: int, command: st
     giveaway["current"] = g = {"id": gid, "kind": kind, "name": KINDS[kind]["name"], "winners_n": winners, "command": command,
                                "until": time.time() + duration_sec, "entries": {}, "refused": set(), "winners": [], "done": False}
     dur = f"{duration_sec // 60} min" + (f" {duration_sec % 60} s" if duration_sec % 60 else "") if duration_sec >= 60 else f"{duration_sec} s"
-    await _say(f"🎁 GIVEAWAY ! {winners} × {g['name']} à gagner ! Tape !{command} pour participer (il faut avoir parlé dans le t'chat pendant le live) — tirage dans {dur}.")
+    await _say(f"🎁 GIVEAWAY ! {winners} × {g['name']} à gagner ! Tape !{command} pour participer — tirage dans {dur}.")
     asyncio.create_task(_giveaway_timer(gid, duration_sec))
     return giveaway_state()
 
