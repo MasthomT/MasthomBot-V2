@@ -35,10 +35,23 @@
   #show .halo { position: absolute; inset: -90px; border-radius: 50%; background: radial-gradient(circle, var(--rc) 0%, transparent 62%); opacity: .5; animation: pulse 1.8s ease-in-out infinite alternate; z-index: -1; }
   #show .banner { font-size: 26px; white-space: nowrap; min-width: 360px; box-sizing: border-box; }
   #show .slot { animation: float 3.4s ease-in-out infinite alternate; }
+  /* giveaway : bandeau en haut au centre */
+  #gw { position: absolute; left: 50%; top: 26px; transform: translate(-50%, -160%); transition: transform .8s cubic-bezier(.2,.9,.3,1.15);
+        display: flex; align-items: center; gap: 22px; padding: 14px 28px 14px 18px; border-radius: 22px; background: #0b0d16ee;
+        box-shadow: 0 0 0 2px var(--kc, #ffd25a), 0 0 40px color-mix(in srgb, var(--kc, #ffd25a) 45%, transparent), 0 14px 40px #000b; }
+  #gw.on { transform: translate(-50%, 0); }
+  #gw .pk { width: 92px; flex: none; }
+  #gw .tx { font-weight: 800; font-size: 30px; line-height: 1.15; white-space: nowrap; }
+  #gw .tx b { color: var(--kc, #ffd25a); }
+  #gw .tx small { display: block; font-size: 22px; font-weight: 600; color: #cfd6e4; }
+  #gw .tx small b { color: #fff; }
+  #gw .clock { font-family: 'JetBrains Mono', monospace; font-size: 40px; font-weight: 600; color: #fff; min-width: 120px; text-align: center; }
+  #gw.win .clock { display: none; }
 </style>
 </head>
 <body>
 <div id="drop"><div class="halo"></div><div class="slot"></div><div class="banner"></div></div>
+<div id="gw"><div class="pk"></div><div class="tx"></div><div class="clock"></div></div>
 <div id="show"><div class="halo"></div><div class="banner"></div><div class="slot"></div></div>
 <div id="open"><div class="veil"></div><div class="banner"></div><div class="packz"></div><div class="hand"></div></div>
 <script src="/static/tcg/tcg-card.js"></script>
@@ -107,10 +120,34 @@
     showAnim = requestAnimationFrame(loop);
     requestAnimationFrame(() => box.classList.add('on'));
   }
+
+  // ── giveaway de boosters ──
+  const KC = { booster: '#e3e9f2', xl: '#5cb2ff', premium: '#b88cff', deluxe: '#ff9ad8', ultimate: '#ffd25a' };
+  let gwId = null, gwDone = null;
+  function showGiveaway(g) {
+    const box = $('#gw');
+    if (!g) { box.classList.remove('on'); gwId = null; return; }
+    if (g.id !== gwId) {
+      gwId = g.id; gwDone = null;
+      box.style.setProperty('--kc', KC[g.kind] || '#ffd25a');
+      const pk = box.querySelector('.pk'); pk.innerHTML = ''; pk.appendChild(TCG.booster(g.kind, { width: 92, tilt: false }));
+      requestAnimationFrame(() => box.classList.add('on'));
+    }
+    box.classList.toggle('win', !!g.done);
+    const tx = box.querySelector('.tx');
+    if (!g.done) {
+      tx.innerHTML = '🎁 GIVEAWAY : <b>' + g.winners_n + ' × ' + esc(g.name) + '</b><small>Tape <b>!' + esc(g.command) + '</b> · ' + g.count + ' participant' + (g.count > 1 ? 's' : '') + '</small>';
+      box.querySelector('.clock').textContent = Math.floor(g.left / 60) + ':' + String(g.left % 60).padStart(2, '0');
+    } else if (gwDone !== g.id) {
+      gwDone = g.id;
+      tx.innerHTML = g.winners.length ? '🎉 Bravo <b>' + g.winners.map(esc).join(', ') + '</b> !<small>' + esc(g.name) + ' gagné · ' + g.count + ' participant' + (g.count > 1 ? 's' : '') + '</small>'
+                                      : '🎁 Giveaway terminé<small>Aucun participant cette fois…</small>';
+    }
+  }
   async function poll() {
     try {
       const s = await fetch('/api/tcg/overlay?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json());
-      showDrop(s.drop); showOpening(s.opening); showCard(s.show);
+      showDrop(s.drop); showOpening(s.opening); showCard(s.show); showGiveaway(s.giveaway);
     } catch (e) {}
   }
   poll(); setInterval(poll, 1000);

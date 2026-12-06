@@ -259,6 +259,61 @@ async def admin_give_booster(payload: BoosterGift):
     return {"given": n, "owner": v["username"]}
 
 
+class GiveawayPayload(BaseModel):
+    kind: str
+    winners: int = 1
+    duration_sec: int = 120
+    command: str = "participer"
+
+
+@admin_router.get("/admin/api/tcg/giveaway")
+async def admin_giveaway_state():
+    return {"giveaway": B.giveaway_state()}
+
+
+@admin_router.post("/admin/api/tcg/giveaway")
+async def admin_giveaway_start(p: GiveawayPayload):
+    try:
+        return {"giveaway": await B.start_giveaway(p.kind, p.winners, p.duration_sec, p.command)}
+    except ValueError as e:
+        _err(e)
+
+
+@admin_router.post("/admin/api/tcg/giveaway/draw")
+async def admin_giveaway_draw():
+    try:
+        return {"giveaway": await B.draw_giveaway()}
+    except ValueError as e:
+        _err(e)
+
+
+@admin_router.post("/admin/api/tcg/giveaway/cancel")
+async def admin_giveaway_cancel():
+    try:
+        return B.cancel_giveaway()
+    except ValueError as e:
+        _err(e)
+
+
+@admin_router.get("/admin/api/tcg/present")
+async def admin_present():
+    """Ceux qui recevraient le cadeau à tous : ils ont parlé pendant ce live et sont encore dans le t'chat."""
+    people = await B.present_viewers()
+    return {"live": await B._is_live(), "count": len(people), "names": [n for _, n in people]}
+
+
+class EveryonePayload(BaseModel):
+    kind: str
+
+
+@admin_router.post("/admin/api/tcg/give-everyone")
+async def admin_give_everyone(p: EveryonePayload):
+    try:
+        return await B.give_everyone(p.kind)
+    except ValueError as e:
+        _err(e)
+
+
 @admin_router.post("/admin/api/tcg/test-overlay")
 async def admin_test_overlay():
     """Démo à l'écran (drop, ouverture, carte montrée) sans rien donner à personne."""

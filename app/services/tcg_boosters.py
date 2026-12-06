@@ -72,6 +72,9 @@ async def ensure_tables():
         await db.execute("CREATE INDEX IF NOT EXISTS tcg_boosters_owner ON tcg_boosters (owner_id, opened_at)")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_config (id INTEGER PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}')")
         await db.execute("INSERT INTO tcg_config (id, data) VALUES (1, '{}') ON CONFLICT (id) DO NOTHING")
+        # qui a vraiment parlé (message qui n'est pas une commande) pendant chaque live : giveaway et cadeau à tous
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_talkers (live_id TEXT NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, "
+                         "first_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (live_id, user_id))")
     _ready = True
 
 
@@ -372,6 +375,7 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
     _seen_chatters.add(uid)
 
     if not content_lower.startswith("!"):
+        await _note_talker(uid, name, display)
         return False
     word = content_lower.split(" ", 1)[0][1:]
     cfg = await get_config()
@@ -384,10 +388,135 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
     if word in INFO_COMMANDS:
         await say_status(uid, display)
         return True
+    g = giveaway["current"]
+    if g and not g.get("done") and word == g["command"]:
+        if uid == settings.TWITCH_BROADCASTER_ID or T.is_bot_name(name) or uid in g["entries"]:
+            return True
+        if uid in (await talkers()):        # seulement ceux qui parlent vraiment dans le t'chat
+            g["entries"][uid] = display
+        elif uid not in g["refused"]:
+            g["refused"].add(uid)
+            await _say(f"@{display} pour participer au giveaway, discute d'abord un peu dans le t'chat 😉 puis retape !{g['command']}.")
+        return True
     return False
 
 
 INFO_COMMANDS = ("cartes", "tcg")
+
+
+# ─────────────────────────── giveaway de boosters ───────────────────────────
+giveaway = {"current": None, "seq": 0}
+
+
+async def start_giveaway(kind: str, winners: int, duration_sec: int, command: str) -> dict:
+    """Les viewers tapent la commande pendant le temps donné ; à la fin, des gagnants au hasard reçoivent un booster chacun."""
+    if kind not in KINDS:
+        raise ValueError("Booster inconnu.")
+    g = giveaway["current"]
+    if g and not g.get("done"):
+        raise ValueError("Un giveaway est déjà en cours.")
+    if not await _is_live():
+        raise ValueError("Le giveaway se lance pendant le live (les viewers participent dans le t'chat).")
+    command = (command or "participer").strip().lstrip("!").lower()[:25] or "participer"
+    cfg = await get_config()
+    if command in (cfg["drop"]["command"], cfg["open_command"], *INFO_COMMANDS):
+        raise ValueError(f"!{command} est déjà une commande du TCG.")
+    winners, duration_sec = max(1, min(50, int(winners))), max(20, min(1800, int(duration_sec)))
+    giveaway["seq"] += 1
+    gid = giveaway["seq"]
+    giveaway["current"] = g = {"id": gid, "kind": kind, "name": KINDS[kind]["name"], "winners_n": winners, "command": command,
+                               "until": time.time() + duration_sec, "entries": {}, "refused": set(), "winners": [], "done": False}
+    dur = f"{duration_sec // 60} min" + (f" {duration_sec % 60} s" if duration_sec % 60 else "") if duration_sec >= 60 else f"{duration_sec} s"
+    await _say(f"🎁 GIVEAWAY ! {winners} × {g['name']} à gagner ! Tape !{command} pour participer (il faut avoir parlé dans le t'chat pendant le live) — tirage dans {dur}.")
+    asyncio.create_task(_giveaway_timer(gid, duration_sec))
+    return giveaway_state()
+
+
+async def _giveaway_timer(gid: int, duration_sec: int):
+    if duration_sec >= 60:          # petit rappel à mi-parcours
+        await asyncio.sleep(duration_sec / 2)
+        g = giveaway["current"]
+        if not g or g["id"] != gid or g["done"]:
+            return
+        left = round(g["until"] - time.time())
+        await _say(f"🎁 Plus que {left} s pour le giveaway ({g['winners_n']} × {g['name']}) ! Tape !{g['command']} — {len(g['entries'])} participant{'s' if len(g['entries']) > 1 else ''}.")
+        await asyncio.sleep(max(0, g["until"] - time.time()))
+    else:
+        await asyncio.sleep(duration_sec)
+    g = giveaway["current"]
+    if g and g["id"] == gid and not g["done"]:
+        await draw_giveaway()
+
+
+async def draw_giveaway() -> dict:
+    g = giveaway["current"]
+    if not g or g["done"]:
+        raise ValueError("Aucun giveaway en cours.")
+    g["done"] = True
+    g["until"] = time.time()
+    entries = list(g["entries"].items())
+    random.shuffle(entries)
+    g["winners"] = [name for _, name in entries[:g["winners_n"]]]
+    for uid, name in entries[:g["winners_n"]]:
+        await grant_booster(uid, name, g["kind"], "giveaway")
+    g["shown_until"] = time.time() + 15
+    if g["winners"]:
+        await _say(f"🎉 Giveaway terminé ({len(entries)} participant{'s' if len(entries) > 1 else ''}) ! {g['name']} pour : "
+                   + ", ".join("@" + w for w in g["winners"]) + f" — ouvrez-le sur fel-x.icu/cartes ou avec !{(await get_config())['open_command']} !")
+    else:
+        await _say("🎁 Giveaway terminé… sans participant ! Ce sera pour la prochaine fois.")
+    return giveaway_state()
+
+
+def cancel_giveaway() -> dict:
+    g = giveaway["current"]
+    if not g or g["done"]:
+        raise ValueError("Aucun giveaway en cours.")
+    giveaway["current"] = None
+    return {"cancelled": True}
+
+
+def giveaway_state() -> dict | None:
+    g = giveaway["current"]
+    if not g:
+        return None
+    now = time.time()
+    if g["done"] and now > g.get("shown_until", 0):
+        return {"id": g["id"], "done": True, "over": True, "winners": g["winners"], "count": len(g["entries"]), "name": g["name"]}
+    return {"id": g["id"], "kind": g["kind"], "name": g["name"], "winners_n": g["winners_n"], "command": g["command"],
+            "left": max(0, round(g["until"] - now)), "count": len(g["entries"]), "done": g["done"], "winners": g["winners"]}
+
+
+# ─────────────────────────── booster pour tous les présents ───────────────────────────
+async def present_viewers() -> list:
+    """Ceux qui ont PARLÉ dans le t'chat pendant ce live et y sont encore (liste Twitch des connectés), sans streamer ni bots."""
+    talk = await talkers()
+    if not talk:
+        return []
+    bid = settings.TWITCH_BROADCASTER_ID
+    try:
+        async with aiohttp.ClientSession() as s:
+            here = {r["user_id"] for r in await T._paged(s, "chat/chatters", [("broadcaster_id", bid), ("moderator_id", bid)])}
+    except Exception as e:      # liste des connectés indisponible : on garde ceux qui ont parlé
+        logger.warning(f"⚠️ [TCG] Liste des connectés indisponible ({e}) : cadeau à tous ceux qui ont parlé pendant le live.")
+        here = set(talk)
+    out = {u: n for u, n in talk.items() if u in here and u != bid}
+    return sorted(out.items(), key=lambda x: x[1].lower())
+
+
+async def give_everyone(kind: str) -> dict:
+    if kind not in KINDS:
+        raise ValueError("Booster inconnu.")
+    if not await _is_live():
+        raise ValueError("Le cadeau à tous se fait pendant le live.")
+    people = await present_viewers()
+    if not people:
+        raise ValueError("Personne n'a encore parlé dans le t'chat pendant ce live.")
+    for uid, name in people:
+        await grant_booster(uid, name, kind, "cadeau à tous")
+    await _say(f"🎁 Cadeau ! Les {len(people)} personnes qui discutent dans le t'chat reçoivent un {KINDS[kind]['name']} ! "
+               f"Ouvrez-le sur fel-x.icu/cartes ou avec !{(await get_config())['open_command']}.")
+    return {"given": len(people), "kind": KINDS[kind]["name"]}
 _info_last: dict = {}
 
 
@@ -471,6 +600,47 @@ SHOW_RARITIES = ("rare", "epique", "legendaire", "unique")   # cartes qu'un view
 SHOW_SEC = 10          # durée à l'écran
 SHOW_COOLDOWN = 60     # une carte par minute et par viewer
 _show_last: dict = {}
+
+
+async def _live_id() -> str:
+    from app.core import settings_cache
+    try:
+        row = await settings_cache.get_settings()
+        return str(row["personal_last_live_id"] or "") if row else ""
+    except Exception:
+        return ""
+
+
+_talk = {"live": None, "ids": set()}
+
+
+async def _note_talker(uid: str, name: str, display: str):
+    """Note la première vraie prise de parole du viewer pendant ce live (une écriture en base par viewer et par live)."""
+    live = await _live_id()
+    if not live or uid == settings.TWITCH_BROADCASTER_ID or T.is_bot_name(name):
+        return
+    if _talk["live"] != live:
+        _talk.update(live=live, ids=set())
+    if uid in _talk["ids"]:
+        return
+    _talk["ids"].add(uid)
+    try:
+        await ensure_tables()
+        async with get_db_connection() as db:
+            await db.execute("INSERT INTO tcg_talkers (live_id, user_id, user_name) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", (live, uid, display))
+    except Exception as e:
+        logger.error(f"❌ [TCG] Viewer qui parle : {e}")
+
+
+async def talkers() -> dict:
+    """{user_id: pseudo} de ceux qui ont parlé pendant le live en cours."""
+    live = await _live_id()
+    if not live:
+        return {}
+    await ensure_tables()
+    async with get_db_connection() as db:
+        rows = await (await db.execute("SELECT user_id, user_name FROM tcg_talkers WHERE live_id = $1", (live,))).fetchall()
+    return {r["user_id"]: r["user_name"] for r in rows}
 
 
 async def _is_live() -> bool:
@@ -612,7 +782,8 @@ def overlay_state() -> dict:
         drop = {"id": d["id"], "rarity": d["card"]["rarity"], "left": max(0, round(d["until"] - now)), "winner": d["winner"], "command": d.get("command", "DropTCG"),
                 "card": d["card"] if d["winner"] else None}
     return {"drop": drop, "opening": op and {k: op[k] for k in ("id", "booster", "owner", "cards")},
-            "show": sh and {"id": sh["id"], "owner": sh["owner"], "card": sh["card"], "left": max(0, round(sh["until"] - now))}}
+            "show": sh and {"id": sh["id"], "owner": sh["owner"], "card": sh["card"], "left": max(0, round(sh["until"] - now))},
+            "giveaway": (lambda gs: gs if gs and not gs.get("over") else None)(giveaway_state())}
 
 
 async def drop_routine():

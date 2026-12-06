@@ -135,6 +135,31 @@
             <div class="flex justify-end"><button class="btn btn-main" id="btnSaveCfg"><i class="fas fa-floppy-disk mr-1"></i>Enregistrer les réglages</button></div>
             <div class="grid lg:grid-cols-2 gap-5">
                 <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white"><i class="fas fa-gift text-pink-300 mr-1"></i>Giveaway de boosters</h3>
+                    <p class="text-[11px] text-slate-500">Pendant le live : les viewers tapent la commande, et des gagnants sont tirés au sort à la fin. Seuls ceux qui ont <b>parlé dans le t'chat</b> pendant le live peuvent participer.</p>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div><label class="lbl">Booster à gagner</label><select class="inp kind" id="gwKind"></select></div>
+                        <div><label class="lbl">Nombre de gagnants</label><input class="inp" id="gwN" type="number" min="1" max="50" value="1"></div>
+                        <div><label class="lbl">Durée (minutes)</label><input class="inp" id="gwMin" type="number" min="0.5" max="30" step="0.5" value="2"></div>
+                        <div><label class="lbl">Commande pour participer</label><input class="inp" id="gwCmd" value="participer"></div>
+                    </div>
+                    <div id="gwState" class="text-sm text-slate-300"></div>
+                    <div class="flex flex-wrap gap-2">
+                        <button class="btn btn-main" id="btnGwStart"><i class="fas fa-play mr-1"></i>Lancer le giveaway</button>
+                        <button class="btn hidden" id="btnGwDraw"><i class="fas fa-dice mr-1"></i>Tirer au sort maintenant</button>
+                        <button class="btn btn-red hidden" id="btnGwCancel"><i class="fas fa-xmark mr-1"></i>Annuler</button>
+                    </div>
+                </div>
+                <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white"><i class="fas fa-users text-emerald-300 mr-1"></i>Un booster pour tous ceux qui discutent</h3>
+                    <p class="text-[11px] text-slate-500">Pendant le live : chaque personne qui a <b>parlé dans le t'chat</b> pendant ce live et y est encore reçoit un booster. Les lurkers et les bots ne reçoivent rien.</p>
+                    <div class="flex gap-2"><select class="inp kind" id="evKind"></select><button class="btn" id="btnEvCheck"><i class="fas fa-magnifying-glass mr-1"></i>Voir qui le recevrait</button></div>
+                    <div id="evState" class="text-sm text-slate-300"></div>
+                    <button class="btn btn-main hidden" id="btnEvGive"></button>
+                </div>
+            </div>
+            <div class="grid lg:grid-cols-2 gap-5">
+                <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-hand-holding-heart text-pink-300 mr-1"></i>Offrir un booster</h3>
                     <div class="grid grid-cols-[1fr_auto_80px_auto] gap-2">
                         <input class="inp" id="gName" placeholder="pseudo du viewer"><select class="inp kind" id="gKind"></select>
@@ -402,6 +427,40 @@
     };
     $('btnTestOv').onclick = async () => { await send('POST', '/admin/api/tcg/test-overlay'); alert("Démo lancée sur l'overlay (environ 30 s) : drop en haut à droite, ouverture d'un booster au centre, puis une carte montrée à gauche. Rien n'est donné à personne."); };
     $('btnDrop').onclick = async () => { const j = await send('POST', '/admin/api/tcg/drop'); alert('Drop lancé : « ' + j.card + ' » (' + j.rarity + ').'); };
+    // ── giveaway ──
+    let gwTick = null;
+    async function loadGw() {
+        const g = (await api('/admin/api/tcg/giveaway')).giveaway;
+        const on = g && !g.done;
+        $('btnGwStart').classList.toggle('hidden', !!on); $('btnGwDraw').classList.toggle('hidden', !on); $('btnGwCancel').classList.toggle('hidden', !on);
+        $('gwState').innerHTML = !g ? '' : on
+            ? `⏳ <b>${g.winners_n} × ${esc(g.name)}</b> — commande <b>!${esc(g.command)}</b> — <b>${g.count}</b> participant(s) — tirage dans <b>${g.left} s</b>`
+            : (g.winners.length ? `🎉 Dernier giveaway (${g.count} participant(s)) : ${g.winners.map(esc).join(', ')}` : `Dernier giveaway : aucun participant.`);
+        clearTimeout(gwTick); if (on) gwTick = setTimeout(loadGw, 2000);
+    }
+    $('btnGwStart').onclick = async () => {
+        await send('POST', '/admin/api/tcg/giveaway', { kind: $('gwKind').value, winners: +$('gwN').value || 1,
+            duration_sec: Math.round((+$('gwMin').value || 2) * 60), command: $('gwCmd').value });
+        loadGw();
+    };
+    $('btnGwDraw').onclick = async () => { if (!confirm('Tirer au sort maintenant ?')) return; await send('POST', '/admin/api/tcg/giveaway/draw'); loadGw(); loadGain(); };
+    $('btnGwCancel').onclick = async () => { if (!confirm('Annuler le giveaway ? Personne ne gagne.')) return; await send('POST', '/admin/api/tcg/giveaway/cancel'); loadGw(); };
+    loadGw();
+    // ── booster pour tous ceux qui discutent ──
+    $('btnEvCheck').onclick = async () => {
+        const j = await api('/admin/api/tcg/present');
+        const b = $('btnEvGive');
+        if (!j.live) { $('evState').textContent = "Tu n'es pas en live."; b.classList.add('hidden'); return; }
+        $('evState').innerHTML = j.count ? `<b>${j.count}</b> personne(s) : ${j.names.slice(0, 40).map(esc).join(', ')}${j.count > 40 ? '…' : ''}` : "Personne n'a encore parlé dans le t'chat pendant ce live.";
+        b.classList.toggle('hidden', !j.count);
+        b.innerHTML = `<i class="fas fa-gift mr-1"></i>Donner un ${esc($('evKind').selectedOptions[0].textContent)} à ${j.count} personne(s)`;
+    };
+    $('evKind').onchange = () => $('btnEvGive').classList.add('hidden');
+    $('btnEvGive').onclick = async () => {
+        if (!confirm('Confirmer le cadeau à tout le monde ?')) return;
+        const j = await send('POST', '/admin/api/tcg/give-everyone', { kind: $('evKind').value });
+        $('btnEvGive').classList.add('hidden'); $('evState').textContent = `✅ ${j.given} × ${j.kind} offerts.`; loadGain();
+    };
     $('btnGiveB').onclick = async () => {
         const name = $('gName').value.trim(); if (!name) return;
         const j = await send('POST', '/admin/api/tcg/give-booster', { username: name, kind: $('gKind').value, count: +$('gCount').value || 1 });
