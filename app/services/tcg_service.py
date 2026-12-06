@@ -362,7 +362,7 @@ async def _viewer_cards(session, bid: str) -> list:
             subtitle="Modo de la chaîne" if roles[k] == "mod" else role,
             image=u.get("profile_image_url", ""),
             info=[["Follow", duration_label(v["_fdays"]) if v["_fdate"] else "—"], ["Sub", f"{subm} mois" if subm else "non"]],
-            flavor=(f"Follow depuis le {fr_date(v['_fdate'])}." if v["_fdate"] else "") + (f" Compte créé le {acc}." if acc else "")
+            flavor=(f"Follow depuis le {fr_date(v['_fdate'])}." if v["_fdate"] else (f"Compte créé le {acc}." if acc else ""))
                    + f"\n{fmt_int(hours)} h de présence, {fmt_int(v['messages'] or 0)} messages."
                    + (f"\nVu pour la dernière fois le {fr_date(v['_seen'])}." if v["_seen"] else ""),
             rarity=rar[k], score=round(scores[k], 1), attack=power(pp[k], rar[k], k + "a"), defense=power(pl[k], rar[k], k + "d")))
