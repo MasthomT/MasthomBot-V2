@@ -485,7 +485,7 @@ def overlay_state() -> dict:
     op = overlay["opening"]
     if (not op or now > op["until"]) and overlay["queue"]:
         nxt = overlay["queue"].pop(0)
-        overlay["opening"] = op = {**nxt, "until": now + 16}
+        overlay["opening"] = op = {**nxt, "until": now + 18}   # déchirure (~4 s) + 5 cartes retournées + temps pour les voir
     elif op and now > op["until"]:
         overlay["opening"] = op = None
     drop = None

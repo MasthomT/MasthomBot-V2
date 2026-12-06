@@ -80,55 +80,242 @@
     return el;
   }
 
-  // ── Booster Fel-X : sachet noir brillant, Félix (chat noir aux yeux verts) au centre ──
+  // ── Booster Fel-X : sachet en film holographique, Félix (chat noir aux yeux vert clair) assis devant un halo ──
   const KINDS = { booster: 'Booster', xl: 'Booster XL', premium: 'Premium', deluxe: 'Deluxe', ultimate: 'Ultimate' };
-  const CAT = '<svg class="tcgb-cat" viewBox="0 0 200 170"><defs>'
-    + '<radialGradient id="tcgEye" cx="50%" cy="45%" r="55%"><stop offset="0" stop-color="#e8ffe9"/><stop offset=".35" stop-color="#8dffad"/><stop offset="1" stop-color="#1fae5a"/></radialGradient>'
-    + '<linearGradient id="tcgFur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2d36"/><stop offset="1" stop-color="#07080b"/></linearGradient></defs>'
-    + '<path d="M28 18 L70 52 Q100 40 130 52 L172 18 Q182 70 172 104 Q160 150 100 158 Q40 150 28 104 Q18 70 28 18 Z" fill="url(#tcgFur)" stroke="#3a3f4c" stroke-width="1.5"/>'
-    + '<path d="M36 30 L62 52 L42 62 Z M164 30 L138 52 L158 62 Z" fill="#3b2230" opacity=".8"/>'
-    + '<g class="eye"><path d="M52 92 Q72 70 92 92 Q72 108 52 92 Z" fill="url(#tcgEye)"/><ellipse cx="72" cy="91" rx="3.6" ry="11" fill="#04140a"/><circle cx="78" cy="85" r="2.6" fill="#fff"/></g>'
-    + '<g class="eye"><path d="M108 92 Q128 70 148 92 Q128 108 108 92 Z" fill="url(#tcgEye)"/><ellipse cx="128" cy="91" rx="3.6" ry="11" fill="#04140a"/><circle cx="134" cy="85" r="2.6" fill="#fff"/></g>'
-    + '<path d="M94 116 L106 116 L100 123 Z" fill="#ff9fc2"/><path d="M100 123 Q94 131 86 128 M100 123 Q106 131 114 128" stroke="#4a4f5c" stroke-width="2" fill="none" stroke-linecap="round"/>'
-    + '<path d="M60 118 L22 112 M60 124 L24 128 M140 118 L178 112 M140 124 L176 128" stroke="#9aa3b5" stroke-width="1.2" opacity=".55" stroke-linecap="round"/>'
-    + '</svg>';
+  const KCOL = { booster: ['#e3e9f2', '#6d7685', '#20242c'], xl: ['#5cb2ff', '#1a4f8f', '#0a1a30'], premium: ['#b88cff', '#4b2a9a', '#170c30'],
+                 deluxe: ['#ff9ad8', '#8a2a6a', '#2a0b20'], ultimate: ['#ffd25a', '#8a5a08', '#2a1a04'] };
+  const NS = 'http://www.w3.org/2000/svg';
+
+  // Dégradés partagés, posés une seule fois dans la page (un <defs> dans un élément masqué casse les dégradés).
+  function defs() {
+    if (document.getElementById('tcg-defs')) return;
+    const s = document.createElementNS(NS, 'svg');
+    s.id = 'tcg-defs'; s.setAttribute('aria-hidden', 'true');
+    s.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
+    let kinds = '';
+    Object.entries(KCOL).forEach(([k, [c, c2, bg]]) => {
+      kinds += '<radialGradient id="tcgHalo-' + k + '"><stop offset="0" stop-color="' + c + '" stop-opacity=".75"/><stop offset=".3" stop-color="' + c + '" stop-opacity=".28"/><stop offset=".7" stop-color="' + c2 + '" stop-opacity=".12"/><stop offset="1" stop-color="' + c2 + '" stop-opacity="0"/></radialGradient>'
+        + '<radialGradient id="tcgPackBg-' + k + '" cx="50%" cy="38%" r="75%"><stop offset="0" stop-color="' + bg + '"/><stop offset=".6" stop-color="#07080c"/><stop offset="1" stop-color="#020203"/></radialGradient>';
+    });
+    s.innerHTML = '<defs>'
+      + '<radialGradient id="tcgEye" cx="50%" cy="45%" r="55%"><stop offset="0" stop-color="#f0fff2"/><stop offset=".35" stop-color="#9dffb8"/><stop offset="1" stop-color="#1fae5a"/></radialGradient>'
+      + '<linearGradient id="tcgFur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c303b"/><stop offset=".55" stop-color="#11131a"/><stop offset="1" stop-color="#050608"/></linearGradient>'
+      + '<linearGradient id="tcgGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff4c9"/><stop offset=".22" stop-color="#ebc469"/><stop offset=".48" stop-color="#8a6114"/><stop offset=".72" stop-color="#f5d986"/><stop offset="1" stop-color="#9c7020"/></linearGradient>'
+      + '<radialGradient id="tcgGoldGlow"><stop offset="0" stop-color="#f2d27a" stop-opacity=".45"/><stop offset=".6" stop-color="#f2d27a" stop-opacity=".08"/><stop offset="1" stop-color="#f2d27a" stop-opacity="0"/></radialGradient>'
+      + '<radialGradient id="tcgBackBg" cx="50%" cy="46%" r="70%"><stop offset="0" stop-color="#16402c"/><stop offset=".5" stop-color="#0a1711"/><stop offset="1" stop-color="#030505"/></radialGradient>'
+      + '<pattern id="tcgGuil" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M15 0 L30 15 L15 30 L0 15 Z" fill="none" stroke="#f2d27a" stroke-opacity=".11" stroke-width="1"/><path d="M15 7 L23 15 L15 23 L7 15 Z" fill="none" stroke="#f2d27a" stroke-opacity=".06" stroke-width="1"/><circle cx="15" cy="15" r="1.5" fill="#f2d27a" fill-opacity=".16"/></pattern>'
+      + '<path id="tcgRing" d="M315 410 m-136 0 a136 136 0 1 1 272 0 a136 136 0 1 1 -272 0"/>'
+      + kinds + '</defs>';
+    (document.body || document.documentElement).appendChild(s);
+  }
+
+  // Félix assis, en pied (coordonnées 500 × 800). c = couleur du liseré (couleur du booster).
+  const HEAD = '<path d="M178 232 L184 138 L236 192 Q250 188 264 192 L316 138 L322 232 Q330 302 250 324 Q170 302 178 232 Z"';
+  function felixFace(c) {
+    return HEAD + ' fill="url(#tcgFur)" stroke="' + c + '" stroke-opacity=".9" stroke-width="2.5" stroke-linejoin="round"/>'
+      + '<path d="M191 160 L193 206 L225 190 Z M309 160 L307 206 L275 190 Z" fill="#3d2232" opacity=".9"/>'
+      + '<ellipse cx="224" cy="252" rx="30" ry="18" fill="#7dffa8" opacity=".16"/><ellipse cx="276" cy="252" rx="30" ry="18" fill="#7dffa8" opacity=".16"/>'
+      + '<g class="eye"><path d="M203 252 Q224 227 245 252 Q224 271 203 252 Z" fill="url(#tcgEye)"/><ellipse cx="224" cy="251" rx="3.4" ry="11.5" fill="#04140a"/><circle cx="231" cy="244" r="2.8" fill="#fff"/></g>'
+      + '<g class="eye"><path d="M255 252 Q276 227 297 252 Q276 271 255 252 Z" fill="url(#tcgEye)"/><ellipse cx="276" cy="251" rx="3.4" ry="11.5" fill="#04140a"/><circle cx="283" cy="244" r="2.8" fill="#fff"/></g>'
+      + '<path d="M244 279 L256 279 L250 286 Z" fill="#ff9fc2"/>'
+      + '<path d="M250 286 Q245 294 238 292 M250 286 Q255 294 262 292" stroke="#5a6070" stroke-width="2" fill="none" stroke-linecap="round"/>'
+      + '<path d="M213 283 L168 275 M213 291 L170 296 M287 283 L332 275 M287 291 L330 296" stroke="#b3bccd" stroke-opacity=".5" stroke-width="1.3" stroke-linecap="round"/>';
+  }
+  function felixSitting(c) {
+    const st = ' fill="url(#tcgFur)" stroke="' + c + '" stroke-opacity=".8" stroke-width="2.5" stroke-linejoin="round"';
+    return '<g class="tcgb-felix">'
+      + '<path d="M330 562 C408 564 430 498 399 447 C388 428 366 437 376 456 C396 493 382 540 330 545 Z"' + st + '/>'
+      + '<path d="M206 300 C168 360 148 452 160 522 C166 562 192 586 232 590 L272 590 C312 586 338 562 342 522 C352 452 332 360 294 300 Z"' + st + '/>'
+      + '<path d="M215 455 C211 500 213 560 219 586 M285 455 C289 500 287 560 281 586" stroke="#000" stroke-opacity=".65" stroke-width="3" fill="none"/>'
+      + '<ellipse cx="226" cy="588" rx="23" ry="9" fill="#151820" stroke="' + c + '" stroke-opacity=".55" stroke-width="1.5"/>'
+      + '<ellipse cx="274" cy="588" rx="23" ry="9" fill="#151820" stroke="' + c + '" stroke-opacity=".55" stroke-width="1.5"/>'
+      + felixFace(c)
+      + '<path d="M210 318 Q250 338 290 318" stroke="' + c + '" stroke-width="6" fill="none" stroke-linecap="round"/>'
+      + '<circle cx="250" cy="338" r="10" fill="url(#tcgGold)" stroke="#5a3d08" stroke-width="1"/><path d="M250 332 L252 337 L257 338 L252 339 L250 344 L248 339 L243 338 L248 337 Z" fill="#fff8dc"/>'
+      + '</g>';
+  }
+  function sparkle(x, y, r, fill, op, delay) {
+    return '<path class="tw" style="animation-delay:' + delay + 's" opacity="' + op + '" fill="' + fill + '" d="M' + x + ' ' + (y - r * 3)
+      + ' L' + (x + r * .7) + ' ' + (y - r * .7) + ' L' + (x + r * 3) + ' ' + y + ' L' + (x + r * .7) + ' ' + (y + r * .7) + ' L' + x + ' ' + (y + r * 3)
+      + ' L' + (x - r * .7) + ' ' + (y + r * .7) + ' L' + (x - r * 3) + ' ' + y + ' L' + (x - r * .7) + ' ' + (y - r * .7) + ' Z"/>';
+  }
+  function packArt(k) {
+    const c = KCOL[k][0];
+    let rays = '', stars = '';
+    for (let i = 0; i < 28; i++) { const a = i * Math.PI * 2 / 28, b = a + .05; rays += 'M250 300 L' + (250 + Math.cos(a) * 520).toFixed(1) + ' ' + (300 + Math.sin(a) * 520).toFixed(1) + ' L' + (250 + Math.cos(b) * 520).toFixed(1) + ' ' + (300 + Math.sin(b) * 520).toFixed(1) + ' Z '; }
+    for (let i = 0; i < 24; i++) stars += sparkle(Math.round((i * 137.5) % 440 + 30), Math.round((i * 83.7) % 400 + 110), 1.2 + (i % 3) * .9, i % 4 ? '#fff' : c, (.35 + (i % 5) * .13).toFixed(2), ((i % 7) * .5).toFixed(1));
+    return '<svg class="tcgb-art" viewBox="0 0 500 800" preserveAspectRatio="xMidYMid slice">'
+      + '<rect width="500" height="800" fill="url(#tcgPackBg-' + k + ')"/>'
+      + '<g class="tcgb-spin"><path d="' + rays + '" fill="' + c + '" opacity=".07"/></g>'
+      + '<circle cx="250" cy="300" r="250" fill="url(#tcgHalo-' + k + ')"/>'
+      + '<circle cx="250" cy="300" r="172" fill="none" stroke="' + c + '" stroke-opacity=".6" stroke-width="2"/>'
+      + '<circle cx="250" cy="300" r="186" fill="none" stroke="' + c + '" stroke-opacity=".3" stroke-width="1.2" stroke-dasharray="1 8" stroke-linecap="round"/>'
+      + stars
+      + '<ellipse cx="256" cy="524" rx="108" ry="14" fill="#000" opacity=".6"/>'
+      + '<g transform="translate(250 332) scale(.82) translate(-250 -360)">' + felixSitting(c) + '</g></svg>';
+  }
+
+  const TEAR_Y = 12;   // hauteur de la déchirure (% du sachet)
   function booster(kind, opts) {
     opts = opts || {};
+    defs();
     const k = KINDS[kind] ? kind : 'booster';
     const el = document.createElement('div');
-    el.className = 'tcgb k-' + k;
+    el.className = 'tcgb k-' + k + (opts.tearable ? ' tearable' : '');
     if (opts.width) el.style.setProperty('--w', opts.width + 'px');
-    el.innerHTML = '<div class="tcgb-pack"><div class="tcgb-body"><div class="tcgb-rays"></div><div class="tcgb-frame"></div>' + CAT
-      + '<div class="tcgb-logo"><b>FEL-X</b><small>TRADING CARD GAME</small></div>'
-      + '<div class="tcgb-count">5 CARTES</div><div class="tcgb-kind">' + KINDS[k] + '</div>'
-      + '<div class="tcgb-sheen"></div><div class="tcgb-shine"></div>'
-      + (opts.tearable ? '<div class="tcgb-tear"></div><div class="tcgb-cut"></div>' : '') + '</div></div>';
+    const body = '<div class="tcgb-body">' + packArt(k)
+      + '<div class="tcgb-foil"></div><div class="tcgb-pillow"></div>'
+      + '<div class="tcgb-seal top"></div><div class="tcgb-seal bot"></div>'
+      + '<div class="tcgb-head">FEL-X <i>✦</i> TCG</div>'
+      + '<div class="tcgb-title"><b>FEL-X</b><small>TRADING CARD GAME</small></div>'
+      + '<div class="tcgb-kind"><span>' + KINDS[k] + '</span></div>'
+      + '<div class="tcgb-foot">5 CARTES · SAISON 1</div>'
+      + '<div class="tcgb-notch l"></div><div class="tcgb-notch r"></div>'
+      + '<div class="tcgb-sheen"></div><div class="tcgb-shine"></div></div>';
+    let peek = '';
+    for (let i = 0; i < 3; i++) peek += '<div class="tcgb-peek" style="--i:' + i + '"></div>';
+    el.innerHTML = '<div class="tcgb-pack">'
+      + '<div class="tcgb-inside"><div class="tcgb-burst"></div>' + peek + '</div>'
+      + '<div class="tcgb-layer main">' + body + '</div>'
+      + '<div class="tcgb-layer top">' + body + '</div>'
+      + '<svg class="tcgb-fiber" viewBox="0 0 100 100" preserveAspectRatio="none"><path pathLength="100"/></svg>'
+      + '<div class="tcgb-guide"></div></div>';
+    el.querySelectorAll('.tcgb-peek').forEach(p => p.appendChild(back()));
+    // ligne de déchirure irrégulière (différente pour chaque sachet)
+    const pts = [];
+    for (let i = 0; i <= 40; i++) pts.push([+(i * 2.5).toFixed(2), +(TEAR_Y + (i % 2 ? 1 : -1) * (.25 + Math.random() * .7) + (Math.random() - .5) * .7).toFixed(2)]);
+    const edge = pts.slice().reverse().map(p => p[0] + '% ' + p[1] + '%').join(',');
+    const main = el.querySelector('.tcgb-layer.main'), top = el.querySelector('.tcgb-layer.top');
+    main.style.clipPath = 'polygon(0% 100%,100% 100%,' + edge + ')';
+    top.style.clipPath = 'polygon(0% 0%,100% 0%,' + edge + ')';
+    el._tear = tearCtl(el, pts);
     if (opts.tilt !== false) tilt(el);
     return el;
   }
 
-  // Ouverture : glisser le doigt / la souris le long de la ligne de découpe (en haut du sachet)
+  // Contrôle de la déchirure : set(p) suit le doigt (0 → 1), finish() arrache la bande, reset() la recolle.
+  // Seule la partie déjà déchirée se soulève (elle pivote au point de déchirure) ; le reste de la bande tient encore.
+  function tearCtl(el, pts) {
+    const top = el.querySelector('.tcgb-layer.top'), fiber = el.querySelector('.tcgb-fiber path'), pack = el.querySelector('.tcgb-pack');
+    let dir = 1, lastFlake = 0, rest = null;
+    const yAt = (x) => { const i = Math.min(pts.length - 2, Math.floor(x / 2.5)), t = (x - pts[i][0]) / 2.5; return pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t; };
+    const strip = (x0, x1) => {          // bande du haut entre x0 et x1 (%), bord bas déchiré
+      const mid = pts.filter(p => p[0] > x0 && p[0] < x1).reverse().map(p => p[0] + '% ' + p[1] + '%');
+      return 'polygon(' + [x0 + '% -60%', x1 + '% -60%', x1 + '% ' + yAt(x1).toFixed(2) + '%'].concat(mid, [x0 + '% ' + yAt(x0).toFixed(2) + '%']).join(',') + ')';
+    };
+    const flake = (x, y, n) => {
+      for (let i = 0; i < n; i++) {
+        const f = document.createElement('i');
+        f.className = 'tcgb-flake' + (Math.random() < .35 ? ' w' : '');
+        f.style.left = x + '%'; f.style.top = y + '%';
+        f.style.setProperty('--dx', ((Math.random() - .5) * 90 + dir * 25).toFixed(0) + 'px');
+        f.style.setProperty('--dy', (-20 - Math.random() * 60).toFixed(0) + 'px');
+        f.style.setProperty('--r', (Math.random() * 720 - 360).toFixed(0) + 'deg');
+        pack.appendChild(f); setTimeout(() => f.remove(), 950);
+      }
+    };
+    const full = top.style.clipPath;
+    return {
+      start(d) {
+        dir = d;
+        const line = (d > 0 ? pts : pts.slice().reverse()).map(p => p[0] + ' ' + p[1]).join(' L');
+        fiber.setAttribute('d', 'M' + line);
+        if (!rest) { rest = top.cloneNode(true); rest.classList.remove('top'); rest.classList.add('rest'); top.after(rest); }
+        el.classList.add('tearing');
+        this.set(0);
+      },
+      set(p) {
+        p = Math.max(0, Math.min(1, p));
+        const x = dir > 0 ? p * 100 : 100 - p * 100;
+        fiber.style.strokeDashoffset = (100 - p * 100).toFixed(1);
+        top.style.clipPath = dir > 0 ? strip(0, x) : strip(x, 100);
+        if (rest) rest.style.clipPath = dir > 0 ? strip(x, 100) : strip(0, x);
+        top.style.transformOrigin = x + '% ' + yAt(x).toFixed(2) + '%';
+        top.style.transform = p ? 'rotate(' + (dir * (5 + p * 13)).toFixed(2) + 'deg)' : '';
+        if (Math.abs(p - lastFlake) > .07) { lastFlake = p; flake(x, TEAR_Y, 2); }
+      },
+      finish() {
+        fiber.style.strokeDashoffset = 0;
+        if (rest) { rest.remove(); rest = null; }
+        top.style.clipPath = full;
+        top.style.transformOrigin = (dir > 0 ? '100% ' : '0% ') + TEAR_Y + '%';
+        el.classList.add('torn'); el.classList.remove('tearing');
+        top.style.transform = 'translate(' + (dir * 70) + '%, -170%) rotate(' + (dir * 48) + 'deg)';
+        for (let i = 0; i < 6; i++) setTimeout(() => flake(10 + Math.random() * 80, TEAR_Y, 3), i * 40);
+      },
+      reset() {
+        el.classList.remove('tearing'); lastFlake = 0;
+        top.classList.add('back'); top.style.transform = ''; fiber.style.strokeDashoffset = 100;
+        setTimeout(() => { top.classList.remove('back'); top.style.clipPath = full; if (rest) { rest.remove(); rest = null; } }, 320);
+      },
+    };
+  }
+
+  // Ouverture à la main : glisser le doigt / la souris d'un bord à l'autre du haut du sachet.
   function tearable(el, onOpen) {
-    let start = null, best = 0, done = false;
-    const cut = el.querySelector('.tcgb-cut');
+    let start = null, done = false;
+    const ctl = el._tear;
     const pos = (e) => { const b = el.getBoundingClientRect(); return { x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height }; };
-    el.addEventListener('pointerdown', (e) => { if (done) return; start = pos(e); best = 0; el.setPointerCapture(e.pointerId); });
+    el.addEventListener('pointerdown', (e) => {
+      if (done) return;
+      const p = pos(e);
+      if (p.y > .45) return;                     // on attrape le haut du sachet
+      start = p; ctl.start(p.x < .5 ? 1 : -1); el.setPointerCapture(e.pointerId); e.preventDefault();
+    });
     el.addEventListener('pointermove', (e) => {
       if (!start || done) return;
-      const p = pos(e), d = Math.abs(p.x - start.x);
-      best = Math.max(best, d);
-      if (cut) { cut.style.left = (Math.min(start.x, p.x) * 100) + '%'; cut.style.width = (best * 100) + '%'; }
-      if (best > .62) { done = true; el.classList.add('shake'); if (cut) cut.style.cssText += ';left:0;width:100%'; setTimeout(() => onOpen && onOpen(), 380); }
+      const p = pos(e), d = p.x < start.x ? -1 : 1;
+      const prog = ((p.x - start.x) * (start.x < .5 ? 1 : -1)) / .6;
+      if (d !== (start.x < .5 ? 1 : -1) && prog <= 0) { ctl.set(0); return; }
+      ctl.set(prog);
+      if (prog >= 1) { done = true; start = null; ctl.finish(); setTimeout(() => onOpen && onOpen(), 250); }
     });
-    const up = () => { if (!done && cut) { cut.style.width = '0'; } start = null; };
+    const up = () => { if (start && !done) ctl.reset(); start = null; };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  }
+  // Ouverture automatique (écran du live) : la déchirure se fait toute seule en ms millisecondes.
+  function autoTear(el, ms, onOpen) {
+    const ctl = el._tear, t0 = performance.now(), d = Math.random() < .5 ? 1 : -1;
+    ctl.start(d);
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / ms);
+      ctl.set(1 - Math.pow(1 - p, 2));
+      if (p < 1) requestAnimationFrame(step); else { ctl.finish(); setTimeout(() => onOpen && onOpen(), 250); }
+    };
+    requestAnimationFrame(step);
   }
 
   const RCOL = { base: '#b4b2a9', commune: '#6fd08c', rare: '#5cb2ff', epique: '#b88cff', legendaire: '#ffd25a', unique: '#ff8ad8' };
+  // Dos de carte : cadre doré, ornements d'angle, motif guilloché, médaillon gravé avec Félix.
   function back(width) {
+    defs();
     const el = document.createElement('div');
     el.className = 'tcg-back'; if (width) el.style.setProperty('--w', width + 'px');
-    el.innerHTML = '<div>' + CAT.replace('class="tcgb-cat"', '') + '<b>FEL-X</b><span class="shine"></span></div>';
+    const corner = '<path d="M58 138 C58 94 94 58 138 58 M58 108 Q78 84 108 58 M74 160 C92 126 126 92 160 74" stroke="url(#tcgGold)" stroke-width="2.6" fill="none" stroke-linecap="round"/>'
+      + '<circle cx="82" cy="82" r="7" fill="url(#tcgGold)"/><path d="M82 62 L85.5 78.5 L102 82 L85.5 85.5 L82 102 L78.5 85.5 L62 82 L78.5 78.5 Z" fill="#fff4c9" opacity=".9"/>';
+    let rays = '';
+    for (let i = 0; i < 36; i++) { const a = i * Math.PI / 18, b = a + .045; rays += 'M315 410 L' + (315 + Math.cos(a) * 600).toFixed(1) + ' ' + (410 + Math.sin(a) * 600).toFixed(1) + ' L' + (315 + Math.cos(b) * 600).toFixed(1) + ' ' + (410 + Math.sin(b) * 600).toFixed(1) + ' Z '; }
+    el.innerHTML = '<svg class="tcg-back-art" viewBox="0 0 630 880" preserveAspectRatio="none">'
+      + '<rect width="630" height="880" rx="42" fill="url(#tcgGold)"/>'
+      + '<rect x="15" y="15" width="600" height="850" rx="30" fill="#06080a"/>'
+      + '<rect x="24" y="24" width="582" height="832" rx="24" fill="url(#tcgBackBg)"/>'
+      + '<rect x="24" y="24" width="582" height="832" rx="24" fill="url(#tcgGuil)"/>'
+      + '<g class="tcg-back-spin"><path d="' + rays + '" fill="#f2d27a" opacity=".05"/></g>'
+      + '<rect x="44" y="44" width="542" height="792" rx="16" fill="none" stroke="url(#tcgGold)" stroke-width="2.2"/>'
+      + '<rect x="54" y="54" width="522" height="772" rx="11" fill="none" stroke="#f2d27a" stroke-opacity=".32" stroke-width="1"/>'
+      + corner + '<g transform="translate(630 0) scale(-1 1)">' + corner + '</g>'
+      + '<g transform="translate(0 880) scale(1 -1)">' + corner + '</g><g transform="translate(630 880) scale(-1 -1)">' + corner + '</g>'
+      + '<path d="M200 128 H290 M340 128 H430" stroke="url(#tcgGold)" stroke-width="2" stroke-linecap="round"/><path d="M315 116 L323 128 L315 140 L307 128 Z" fill="url(#tcgGold)"/>'
+      + '<circle cx="315" cy="410" r="230" fill="url(#tcgGoldGlow)"/>'
+      + '<circle cx="315" cy="410" r="164" fill="#05100a" stroke="url(#tcgGold)" stroke-width="8"/>'
+      + '<circle cx="315" cy="410" r="150" fill="none" stroke="#f2d27a" stroke-opacity=".45" stroke-width="1.2"/>'
+      + '<text font-size="15.5" font-weight="700" letter-spacing="4.2" fill="#f2d27a"><textPath href="#tcgRing">✦ FEL-X · TRADING CARD GAME ✦ FEL-X · TRADING CARD GAME</textPath></text>'
+      + '<circle cx="315" cy="410" r="122" fill="url(#tcgBackBg)" stroke="url(#tcgGold)" stroke-width="3.5"/>'
+      + '<g transform="translate(315 416) scale(.86) translate(-250 -232)">' + felixFace('#f2d27a') + '</g>'
+      + '<text x="315" y="700" text-anchor="middle" font-size="70" font-weight="800" letter-spacing="12" fill="url(#tcgGold)" stroke="#3a2805" stroke-width="1.2">FEL-X</text>'
+      + '<text x="315" y="738" text-anchor="middle" font-size="16" font-weight="700" letter-spacing="9" fill="#f2d27a" opacity=".8">TRADING CARD GAME</text>'
+      + '<path d="M230 768 H400" stroke="url(#tcgGold)" stroke-width="1.5" opacity=".7"/>'
+      + '</svg><span class="foil"></span><span class="shine"></span>';
     return el;
   }
   // Carte face cachée qui se retourne : card = carte à montrer (ou null tant qu'elle n'est pas connue)
@@ -151,5 +338,5 @@
     return el;
   }
 
-  window.TCG = { render, tilt, booster, tearable, back, flipCard, RARITIES: RAR, TYPES, KINDS, RCOL };
+  window.TCG = { render, tilt, booster, tearable, autoTear, back, flipCard, RARITIES: RAR, TYPES, KINDS, RCOL };
 })();

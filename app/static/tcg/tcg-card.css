@@ -95,8 +95,8 @@
 .tcg.locked .tcg-face { filter: grayscale(1) brightness(.45); }
 .tcg.locked .tcg-holo, .tcg.locked .tcg-spark { display: none; }
 
-/* ───────────── Booster Fel-X (chat noir) ───────────── */
-.tcgb { --w: 230px; --k: #c9d1dc; --k2: #6d7685; --mx: 50%; --my: 50%; --o: 0;
+/* ───────────── Booster Fel-X (film holographique, Félix assis) ───────────── */
+.tcgb { --w: 230px; --k: #e3e9f2; --k2: #6d7685; --mx: 50%; --my: 50%; --o: 0; --tx: 0%;
         width: var(--w); aspect-ratio: 5 / 8; position: relative; transform-style: preserve-3d; font-family: 'Kanit', sans-serif;
         transition: transform .5s cubic-bezier(.2, .8, .2, 1); user-select: none; -webkit-user-select: none; touch-action: none; }
 .tcgb.live { transition: transform .06s linear; }
@@ -104,48 +104,95 @@
 .tcgb.k-premium { --k: #b88cff; --k2: #4b2a9a; }
 .tcgb.k-deluxe { --k: #ff9ad8; --k2: #8a2a6a; }
 .tcgb.k-ultimate { --k: #ffd25a; --k2: #8a5a08; }
-/* bords dentelés (soudure du sachet) en haut et en bas */
-.tcgb-pack { position: absolute; inset: 0; filter: drop-shadow(0 calc(var(--w) * .06) calc(var(--w) * .1) #000c) drop-shadow(0 0 calc(var(--w) * .08) color-mix(in srgb, var(--k) 45%, transparent));
-             -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--w) * .06) 51% repeat-x,
-                           conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(var(--w) * .06) 51% repeat-x;
-             mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--w) * .06) 51% repeat-x,
-                   conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(var(--w) * .06) 51% repeat-x; }
-.tcgb-body { position: absolute; inset: 0; overflow: hidden;
-             background: radial-gradient(90% 55% at 50% 42%, #1b2a22 0%, #0b0d12 60%, #050507 100%); }
-/* métal des bandes soudées */
-.tcgb-body::before, .tcgb-body::after { content: ''; position: absolute; left: 0; right: 0; height: 7%;
-  background: linear-gradient(90deg, var(--k2), var(--k) 30%, #fff 50%, var(--k) 70%, var(--k2)); opacity: .9; }
-.tcgb-body::before { top: 0; } .tcgb-body::after { bottom: 0; }
-.tcgb-frame { position: absolute; inset: 9% 6%; border-radius: calc(var(--w) * .04); box-shadow: 0 0 0 1px color-mix(in srgb, var(--k) 70%, transparent) inset, 0 0 0 4px #0000, 0 0 0 5px color-mix(in srgb, var(--k) 30%, transparent); }
-.tcgb-rays { position: absolute; inset: -20%; background: repeating-conic-gradient(from 0deg at 50% 46%, #ffffff08 0 6deg, transparent 6deg 12deg); animation: tcgb-rot 40s linear infinite; }
+.tcgb-pack { position: absolute; inset: 0; filter: drop-shadow(0 calc(var(--w) * .06) calc(var(--w) * .09) #000d) drop-shadow(0 0 calc(var(--w) * .07) color-mix(in srgb, var(--k) 40%, transparent)); }
+/* deux copies du sachet : le corps et la bande du haut, séparées par une ligne déchirée irrégulière */
+.tcgb-layer { position: absolute; inset: 0; will-change: transform;
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--w) * .05) 51% repeat-x,
+                conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(var(--w) * .05) 51% repeat-x;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--w) * .05) 51% repeat-x,
+        conic-gradient(from 135deg at top, #0000, #000 1deg 89deg, #0000 90deg) top / calc(var(--w) * .05) 51% repeat-x; }
+.tcgb-layer.top { z-index: 3; filter: drop-shadow(0 calc(var(--w) * .012) calc(var(--w) * .015) #000a); }
+.tcgb-layer.top.back { transition: transform .3s cubic-bezier(.3, 1.4, .5, 1); }
+.tcgb.torn .tcgb-layer.top { transition: transform .85s cubic-bezier(.25, .7, .3, 1), opacity .85s ease-in; opacity: 0; }
+.tcgb-layer.main { z-index: 2; }
+.tcgb-layer.rest { z-index: 2; }
+.tcgb-body { position: absolute; inset: 0; overflow: hidden; background: #050507; }
+.tcgb-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tcgb-spin { transform-origin: 250px 300px; animation: tcgb-rot 60s linear infinite; }
 @keyframes tcgb-rot { to { transform: rotate(360deg); } }
-.tcgb-cat { position: absolute; left: 50%; top: 40%; width: 74%; transform: translate(-50%, -50%); filter: drop-shadow(0 0 calc(var(--w) * .05) #7dffa833); }
-.tcgb-cat .eye { animation: tcgb-blink 6s infinite; transform-origin: center; transform-box: fill-box; }
+.tcgb-art .tw { animation: tcgb-tw 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes tcgb-tw { 0%, 100% { transform: scale(.6); opacity: .25; } 50% { transform: scale(1.15); } }
+.tcgb-felix .eye { animation: tcgb-blink 6s infinite; transform-origin: center; transform-box: fill-box; }
 @keyframes tcgb-blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
-.tcgb-logo { position: absolute; left: 0; right: 0; top: 66%; text-align: center; }
-.tcgb-logo b { display: block; font-weight: 800; font-size: calc(var(--w) * .15); letter-spacing: .06em; line-height: 1;
-  background: linear-gradient(180deg, #fff 0%, var(--k) 55%, var(--k2) 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 2px 0 #0008) drop-shadow(0 0 calc(var(--w) * .03) color-mix(in srgb, var(--k) 60%, transparent)); }
-.tcgb-logo small { display: block; margin-top: .35em; font-size: calc(var(--w) * .045); letter-spacing: .32em; color: #cfd6e4; font-weight: 600; }
-.tcgb-kind { position: absolute; left: 50%; bottom: 10.5%; transform: translateX(-50%); white-space: nowrap; font-weight: 800; letter-spacing: .14em;
-  text-transform: uppercase; font-size: calc(var(--w) * .052); padding: .3em 1.1em; border-radius: 99px; color: #0b0d12;
-  background: linear-gradient(90deg, var(--k2), var(--k) 25%, #fff 50%, var(--k) 75%, var(--k2)); background-size: 200% 100%; animation: tcgb-ribbon 4s linear infinite; }
-@keyframes tcgb-ribbon { to { background-position: -200% 0; } }
-.tcgb-count { position: absolute; right: 9%; top: 11%; font-size: calc(var(--w) * .045); font-weight: 800; color: var(--k); letter-spacing: .1em; }
-.tcgb-sheen { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color-dodge; opacity: calc(.25 + var(--o) * .55);
+/* film métallisé : fines stries + irisation qui suit le doigt / la souris */
+.tcgb-foil { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: overlay; opacity: .55;
+  background: repeating-linear-gradient(115deg, #ffffff14 0 1px, transparent 1px 4px),
+              conic-gradient(from 200deg at var(--mx) var(--my), #ff3cac40, #ffd23c40, #3cffa140, #3cc9ff40, #b03cff40, #ff3cac40); }
+/* volume du sachet (effet coussin) */
+.tcgb-pillow { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, #000a 0%, #0000 13%, #ffffff0d 30%, #0000 50%, #0000 82%, #000b 100%),
+              linear-gradient(180deg, #0000 8%, #ffffff0a 30%, #0000 55%, #0006 92%); }
+/* soudures métalliques striées en haut et en bas */
+.tcgb-seal { position: absolute; left: 0; right: 0; height: 6.5%;
+  background: repeating-linear-gradient(90deg, #ffffff30 0 1.5px, #0000 1.5px 4px),
+              linear-gradient(180deg, #fff8, #0000 45%, #0006),
+              linear-gradient(90deg, var(--k2), var(--k) 28%, #fff 50%, var(--k) 72%, var(--k2)); }
+.tcgb-seal.top { top: 0; } .tcgb-seal.bot { bottom: 0; }
+.tcgb-head { position: absolute; left: 0; right: 0; top: 14.5%; text-align: center; font-weight: 800; letter-spacing: .32em;
+  font-size: calc(var(--w) * .042); color: var(--k); text-shadow: 0 0 calc(var(--w) * .03) color-mix(in srgb, var(--k) 70%, transparent); }
+.tcgb-head i { font-style: normal; color: #fff; }
+.tcgb-title { position: absolute; left: 0; right: 0; top: 62.5%; text-align: center; }
+.tcgb-title b { display: block; font-weight: 800; font-size: calc(var(--w) * .17); letter-spacing: .08em; line-height: .95;
+  background: linear-gradient(180deg, #fff 0%, #fff 30%, var(--k) 60%, var(--k2) 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 calc(var(--w) * .008) 0 #000) drop-shadow(0 0 calc(var(--w) * .035) color-mix(in srgb, var(--k) 65%, transparent)); }
+.tcgb-title small { display: block; margin-top: .45em; font-size: calc(var(--w) * .038); letter-spacing: .42em; color: #dfe5f0; font-weight: 600; }
+.tcgb-kind { position: absolute; left: 0; right: 0; bottom: 12.5%; display: flex; justify-content: center; }
+.tcgb-kind span { position: relative; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; font-size: calc(var(--w) * .05); padding: .32em 1.5em; color: #0b0d12;
+  clip-path: polygon(0 50%, 8% 0, 92% 0, 100% 50%, 92% 100%, 8% 100%);
+  background: linear-gradient(90deg, var(--k2), var(--k) 22%, #fff 50%, var(--k) 78%, var(--k2)); background-size: 220% 100%; animation: tcgb-ribbon 4.5s linear infinite; }
+@keyframes tcgb-ribbon { to { background-position: -220% 0; } }
+.tcgb-foot { position: absolute; left: 0; right: 0; bottom: 8%; text-align: center; font-size: calc(var(--w) * .033); letter-spacing: .3em; font-weight: 700; color: #ffffffa0; }
+.tcgb-sheen { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: color-dodge; opacity: calc(.2 + var(--o) * .6);
   background: linear-gradient(115deg, transparent 30%, #ff3cac55 40%, #ffd23c55 46%, #3cffa155 52%, #3cc9ff55 58%, transparent 70%);
   background-size: 260% 260%; background-position: var(--mx) var(--my); }
-.tcgb-shine { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 40%, #ffffff40 50%, transparent 60%);
-  background-size: 300% 100%; animation: tcgb-shine 3.5s ease-in-out infinite; }
+.tcgb-shine { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 42%, #ffffff38 50%, transparent 58%);
+  background-size: 300% 100%; animation: tcgb-shine 4s ease-in-out infinite; }
 @keyframes tcgb-shine { 0% { background-position: 130% 0; } 60%, 100% { background-position: -130% 0; } }
-.tcgb.k-ultimate .tcgb-frame { box-shadow: 0 0 0 1.5px var(--k) inset, 0 0 calc(var(--w) * .06) color-mix(in srgb, var(--k) 50%, transparent) inset; }
-/* ligne de découpe (ouverture au doigt / à la souris) */
-.tcgb-tear { position: absolute; left: 0; right: 0; top: 7%; height: 2px; background: repeating-linear-gradient(90deg, #fff9 0 6px, transparent 6px 11px); opacity: .7; }
-.tcgb-cut { position: absolute; left: 0; top: calc(7% - 1px); height: 4px; width: 0; background: linear-gradient(90deg, #fff, var(--k)); box-shadow: 0 0 10px var(--k); border-radius: 2px; }
-.tcgb.opened .tcgb-flap { transform: translate(30%, -160%) rotate(28deg); opacity: 0; }
-.tcgb-flap { position: absolute; left: 0; right: 0; top: 0; height: 8%; transition: transform .7s cubic-bezier(.3, .7, .2, 1), opacity .7s; z-index: 2; }
+/* encoches de déchirure sur les bords */
+.tcgb-notch { position: absolute; top: calc(12% - var(--w) * .02); width: calc(var(--w) * .035); height: calc(var(--w) * .04); background: #000; }
+.tcgb-notch.l { left: 0; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.tcgb-notch.r { right: 0; clip-path: polygon(100% 0, 0 50%, 100% 100%); }
+/* guide « déchire ici » : pointillés + reflet qui court, seulement quand on peut ouvrir à la main */
+.tcgb-guide { display: none; position: absolute; left: 4%; right: 4%; top: calc(12% - 1px); height: 2px; z-index: 4; pointer-events: none;
+  background: repeating-linear-gradient(90deg, #fffc 0 5px, transparent 5px 10px); opacity: .75; }
+.tcgb-guide::after { content: ''; position: absolute; top: -5px; height: 12px; width: 26%; border-radius: 50%;
+  background: radial-gradient(closest-side, #fff, color-mix(in srgb, var(--k) 60%, transparent), transparent); animation: tcgb-guide 1.8s ease-in-out infinite; }
+@keyframes tcgb-guide { 0% { left: -10%; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { left: 84%; opacity: 0; } }
+.tcgb.tearable .tcgb-guide { display: block; }
+.tcgb.tearing .tcgb-guide, .tcgb.torn .tcgb-guide { display: none; }
+.tcgb.tearable { cursor: grab; }
+.tcgb.tearing { cursor: grabbing; }
+/* bord déchiré : fibres blanches du film qui apparaissent au fur et à mesure */
+.tcgb-fiber { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; overflow: visible; }
+.tcgb-fiber path { fill: none; stroke: #fff; stroke-width: .7; stroke-linejoin: bevel;
+  stroke-dasharray: 100; stroke-dashoffset: 100; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 5px var(--k)); }
+.tcgb-flake { position: absolute; z-index: 5; width: calc(var(--w) * .022); height: calc(var(--w) * .014); pointer-events: none;
+  background: linear-gradient(135deg, #fff, var(--k)); border-radius: 1px; animation: tcgb-flake .9s cubic-bezier(.2, .6, .4, 1) forwards; }
+.tcgb-flake.w { background: #fff; width: calc(var(--w) * .012); height: calc(var(--w) * .012); border-radius: 50%; box-shadow: 0 0 6px #fff; }
+@keyframes tcgb-flake { 0% { transform: translate(-50%, -50%); opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 70px)) rotate(var(--r)); opacity: 0; } }
+/* intérieur : lumière + cartes qui sortent une fois la bande arrachée */
+.tcgb-inside { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.tcgb-burst { position: absolute; left: -30%; right: -30%; top: -40%; height: 80%; opacity: 0;
+  background: radial-gradient(50% 45% at 50% 62%, #fff, color-mix(in srgb, var(--k) 70%, transparent) 35%, transparent 70%); transition: opacity .5s; }
+.tcgb.torn .tcgb-burst { opacity: .55; }
+.tcgb.opened .tcgb-burst { opacity: 1; animation: tcgb-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes tcgb-pulse { to { transform: scale(1.12); } }
+.tcgb-peek { position: absolute; left: 13%; width: 74%; top: 14%; aspect-ratio: 63 / 88; transform: translateY(8%); transition: transform .8s cubic-bezier(.2, .9, .3, 1.15); transition-delay: calc(var(--i) * .12s); }
+.tcgb-peek .tcg-back { border-radius: calc(var(--w) * .04); }
+.tcgb.opened .tcgb-peek { transform: translateY(calc(-42% - var(--i) * 6%)) rotate(calc((var(--i) - 1) * 4deg)); }
 .tcgb.shake { animation: tcgb-shake .45s ease-in-out; }
-@keyframes tcgb-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-3deg) scale(1.02); } 75% { transform: rotate(3deg) scale(1.02); } }
+@keyframes tcgb-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-3deg) scale(1.03); } 75% { transform: rotate(3deg) scale(1.03); } }
 
 /* ───────────── Dos de carte & retournement ───────────── */
 .tcgf { --w: 230px; width: var(--w); aspect-ratio: 63 / 88; position: relative; perspective: 1100px; cursor: pointer; }
@@ -154,14 +201,16 @@
 .tcgf-back, .tcgf-front { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
 .tcgf-front { transform: rotateY(180deg); }
 .tcgf-front .tcg { --w: inherit; }
-.tcg-back { position: absolute; inset: 0; border-radius: calc(var(--w) * .07); overflow: hidden; padding: calc(var(--w) * .03);
-            background: linear-gradient(150deg, #f2d27a, #8a6414 45%, #f2d27a); box-shadow: 0 calc(var(--w) * .05) calc(var(--w) * .12) #000a; }
-.tcg-back > div { position: relative; height: 100%; border-radius: calc(var(--w) * .05); overflow: hidden;
-                  background: radial-gradient(80% 55% at 50% 45%, #1b2a22, #07080b 70%); display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.tcg-back > div::before { content: ''; position: absolute; inset: 6%; border-radius: calc(var(--w) * .04); box-shadow: 0 0 0 1px #f2d27a66 inset; }
-.tcg-back svg { width: 64%; }
-.tcg-back b { margin-top: 4%; font-weight: 800; letter-spacing: .2em; font-size: calc(var(--w) * .085); color: #f2d27a; text-shadow: 0 0 calc(var(--w) * .04) #f2d27a66; }
-.tcg-back .shine { position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, #ffffff30 50%, transparent 60%); background-size: 300% 100%; animation: tcgb-shine 4s ease-in-out infinite; }
+.tcg-back { position: absolute; inset: 0; border-radius: calc(var(--w) * .066); overflow: hidden; font-family: 'Kanit', sans-serif;
+            box-shadow: 0 calc(var(--w) * .05) calc(var(--w) * .12) #000b, 0 0 calc(var(--w) * .05) #f2d27a33; }
+.tcg-back-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.tcg-back-spin { transform-origin: 315px 410px; animation: tcgb-rot 80s linear infinite; }
+.tcg-back .tcgb-felix .eye, .tcg-back .eye { animation: tcgb-blink 7s infinite; transform-origin: center; transform-box: fill-box; }
+.tcg-back .foil { position: absolute; inset: 0; mix-blend-mode: color-dodge; opacity: .35; pointer-events: none;
+  background: linear-gradient(125deg, transparent 25%, #ff3cac33 38%, #ffd23c33 46%, #3cffa133 54%, #3cc9ff33 62%, transparent 75%); background-size: 250% 250%;
+  animation: tcg-backfoil 7s ease-in-out infinite alternate; }
+@keyframes tcg-backfoil { from { background-position: 0% 0%; } to { background-position: 100% 100%; } }
+.tcg-back .shine { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 42%, #fff3 50%, transparent 58%); background-size: 300% 100%; animation: tcgb-shine 4.5s ease-in-out infinite; }
 /* lueur de la rareté au moment où la carte se révèle */
 .tcgf.reveal-glow { animation: tcg-reveal 1.1s ease-out; }
 @keyframes tcg-reveal { 0% { filter: brightness(2.6) drop-shadow(0 0 40px var(--rc, #fff)); transform: scale(1.08); } 100% { filter: none; transform: none; } }

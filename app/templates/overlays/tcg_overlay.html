@@ -66,13 +66,13 @@
     const pack = TCG.booster(o.booster.kind, { width: 300, tilt: false }); packz.appendChild(pack);
     box.classList.add('on');
     setTimeout(() => pack.classList.add('shake'), 1200);
-    setTimeout(() => { pack.classList.add('opened'); }, 1800);
-    setTimeout(() => packz.classList.add('gone'), 2300);
+    setTimeout(() => TCG.autoTear(pack, 900, () => pack.classList.add('opened')), 1750);   // la bande du haut se déchire toute seule
+    setTimeout(() => packz.classList.add('gone'), 3700);
     setTimeout(() => {
       packz.innerHTML = '';
       const flips = o.cards.map((c, i) => { const f = TCG.flipCard(c, { width: 230 }); f.style.animationDelay = (i * .12) + 's'; hand.appendChild(f); return f; });
       flips.forEach((f, i) => setTimeout(() => f.flip(), 1200 + i * 1100));    // la plus rare se retourne en dernier
-    }, 2900);
+    }, 4300);
   }
 
   async function poll() {

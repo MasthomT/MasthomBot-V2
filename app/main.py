@@ -168,6 +168,8 @@ async def no_cache_overlays(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
+    elif path.startswith("/static/tcg/"):    # rendu des cartes / boosters : toujours revérifié (304 si inchangé)
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 @app.exception_handler(Exception)
