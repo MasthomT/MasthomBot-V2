@@ -495,7 +495,7 @@ async def start_drop() -> dict | None:
 
 async def catch_drop(user_id: str, display: str):
     d = overlay["drop"]
-    if not d or d["winner"] or time.time() > d["until"]:
+    if not d or d["winner"] or time.time() > d["until"] or d.get("test"):
         return
     d["winner"] = display          # réservé tout de suite : un seul gagnant même si plusieurs tapent en même temps
     try:
@@ -511,6 +511,41 @@ async def catch_drop(user_id: str, display: str):
         return
     d["until"] = time.time() + 8           # le gagnant reste affiché quelques secondes
     await _say(f"🎉 @{display} attrape « {d['card']['title']} » ({T.RARITIES[ORDER.index(d['card']['rarity'])][1]}) ! Elle est dans sa collection sur fel-x.icu/cartes.")
+
+
+async def test_overlay() -> dict:
+    """Démo à l'écran sans rien donner à personne : un drop (attrapé par « Test »), une ouverture de booster, puis une carte montrée."""
+    async with get_db_connection() as db:
+        ids = [r["id"] for r in await (await db.execute(
+            "SELECT id FROM tcg_cards WHERE status = 'published' ORDER BY random() LIMIT 6")).fetchall()]
+        best = await (await db.execute("SELECT id FROM tcg_cards WHERE status = 'published' AND rarity IN ('legendaire', 'epique') "
+                                       "ORDER BY random() LIMIT 1")).fetchone()
+    if len(ids) < 6:
+        raise ValueError("Il faut au moins 6 cartes publiées pour la démo.")
+    cards = [await T.get_card(i) for i in ids]
+    hand = sorted(cards[:5], key=lambda c: ORDER.index(c["rarity"]))      # la plus rare se retourne en dernier
+    for n, c in enumerate(hand):
+        c.update(serial=n + 1, owner="Test", copy_id=0)
+    shown = await T.get_card(best["id"]) if best else cards[5]
+    cfg = (await get_config())["drop"]
+    now = time.time()
+    overlay["seq"] += 1
+    drop_id = overlay["seq"]
+    overlay["drop"] = {"id": drop_id, "card": cards[5], "until": now + 14, "winner": None, "test": True,
+                       "command": "DropTCG" if cfg["command"] == "droptcg" else cfg["command"]}
+    overlay["seq"] += 1
+    overlay["queue"].append({"id": overlay["seq"], "booster": {"id": 0, "kind": "premium", "name": KINDS["premium"]["name"]},
+                             "owner": "Test", "cards": hand})
+    overlay["seq"] += 1
+    overlay["shows"].append({"id": overlay["seq"], "owner": "Test", "card": {**shown, "serial": 1, "owner": "Test", "copy_id": -1}, "copy_id": -1})
+
+    async def _fake_catch():
+        await asyncio.sleep(7)
+        d = overlay["drop"]
+        if d and d["id"] == drop_id:
+            d["winner"] = "Test"; d["until"] = time.time() + 7
+    asyncio.create_task(_fake_catch())
+    return {"drop": cards[5]["title"], "opening": [c["title"] for c in hand], "show": shown["title"]}
 
 
 async def open_on_stream(user_id: str, display: str):

@@ -259,6 +259,15 @@ async def admin_give_booster(payload: BoosterGift):
     return {"given": n, "owner": v["username"]}
 
 
+@admin_router.post("/admin/api/tcg/test-overlay")
+async def admin_test_overlay():
+    """Démo à l'écran (drop, ouverture, carte montrée) sans rien donner à personne."""
+    try:
+        return await B.test_overlay()
+    except ValueError as e:
+        _err(e)
+
+
 @admin_router.post("/admin/api/tcg/drop")
 async def admin_drop_now():
     d = await B.start_drop()

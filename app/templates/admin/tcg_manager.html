@@ -129,6 +129,7 @@
                     </div>
                     <p class="text-[11px] text-slate-500">Le widget « Cartes TCG » doit être activé dans Overlays › Scène OBS pour voir les drops et les ouvertures à l'écran.</p>
                     <button class="btn" id="btnDrop"><i class="fas fa-bolt mr-1"></i>Lancer un drop maintenant</button>
+                    <button class="btn" id="btnTestOv" title="Un drop, une ouverture de booster et une carte montrée, sans rien donner à personne"><i class="fas fa-tv mr-1"></i>Tester l'overlay</button>
                 </div>
             </div>
             <div class="flex justify-end"><button class="btn btn-main" id="btnSaveCfg"><i class="fas fa-floppy-disk mr-1"></i>Enregistrer les réglages</button></div>
@@ -399,6 +400,7 @@
         await loadGain();
         alert('Réglages enregistrés.' + (j.twitch ? '\nTwitch : ' + j.twitch.message : ''));
     };
+    $('btnTestOv').onclick = async () => { await send('POST', '/admin/api/tcg/test-overlay'); alert("Démo lancée sur l'overlay (environ 30 s) : drop en haut à droite, ouverture d'un booster au centre, puis une carte montrée à gauche. Rien n'est donné à personne."); };
     $('btnDrop').onclick = async () => { const j = await send('POST', '/admin/api/tcg/drop'); alert('Drop lancé : « ' + j.card + ' » (' + j.rarity + ').'); };
     $('btnGiveB').onclick = async () => {
         const name = $('gName').value.trim(); if (!name) return;
