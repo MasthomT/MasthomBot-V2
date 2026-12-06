@@ -307,11 +307,16 @@ def tier_kind(tiers: list, amount: int) -> str:
     return best
 
 
-async def on_podium(position: int, user_id: str, user_name: str):
-    kind = (await get_config())["podium"].get(str(position))
-    if kind:
-        await grant_booster(user_id, user_name, kind, f"podium {position}")
-        await _say(f"🃏 @{user_name} gagne un {KINDS[kind]['name']} ! Ouvre-le sur fel-x.icu/cartes ou tape !{(await get_config())['open_command']} pendant le live.")
+async def on_podium(position: int, user_id: str, user_name: str, announce: bool = True) -> str:
+    """Donne le booster du podium. Renvoie la phrase à ajouter au message du podium (un seul message dans le t'chat)."""
+    cfg = await get_config()
+    kind = cfg["podium"].get(str(position))
+    if not kind or not await grant_booster(user_id, user_name, kind, f"podium {position}"):
+        return ""
+    text = f"🃏 +1 {KINDS[kind]['name']} à ouvrir sur fel-x.icu/cartes ou avec !{cfg['open_command']}."
+    if announce:
+        await _say(f"@{user_name} {text}")
+    return text
 
 
 async def on_sub(user_id: str, user_name: str, tier: str):
