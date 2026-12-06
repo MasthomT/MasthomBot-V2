@@ -430,7 +430,7 @@ async def handle_redemption(event: dict) -> bool:
     uid, name = str(event.get("user_id") or ""), event.get("user_name") or "?"
     async with get_db_connection() as db:
         cur = await db.execute("SELECT 1 FROM tcg_boosters WHERE owner_id = $1 AND source = 'récompense du jour' "
-                               "AND (created_at AT TIME ZONE 'Europe/Paris')::date = $2::date", (uid, _today()))
+                               "AND (created_at AT TIME ZONE 'Europe/Paris')::date = $2", (uid, datetime.now(PARIS).date()))
         already = await cur.fetchone()
     from app.services import podium_service as P
     if already:
