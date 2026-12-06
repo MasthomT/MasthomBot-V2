@@ -6,6 +6,8 @@
   Une carte dont tous les exemplaires sont distribués ne sort plus ; si toute une rareté est épuisée, on descend d'un cran.
 """
 import asyncio
+
+import aiohttp
 import json
 import logging
 import random
@@ -35,7 +37,7 @@ CHANCE = {r[0]: r[3] for r in T.RARITIES}
 
 DEFAULT_CONFIG = {
     "reward": {"enabled": False, "reward_id": "", "title": "Ouvrir un booster Fel-X", "cost": 2000, "kind": "booster",
-               "prompt": "Un booster de 5 cartes du TCG Fel-X par jour ! Ouvre-le sur fel-x.icu ou avec !ouvrir pendant le live."},
+               "prompt": "Un booster de 5 cartes du TCG Fel-X par live ! Ouvre-le sur fel-x.icu ou avec !ouvrir pendant le live."},
     "podium": {"1": "premium", "2": "xl", "3": "booster"},
     "sub": {"t1": "xl", "t2": "premium", "t3": "deluxe"},
     "gifts": [[1, "booster"], [5, "premium"], [10, "deluxe"], [20, "ultimate"]],      # [à partir de N subs offerts, booster]
@@ -541,24 +543,36 @@ def _today() -> str:
     return datetime.now(PARIS).strftime("%Y-%m-%d")
 
 
+async def _stream_started() -> datetime:
+    """Début du live en cours (Twitch) ; à défaut, minuit (heure de Paris)."""
+    try:
+        async with aiohttp.ClientSession() as s:
+            data = (await T._get(s, "streams", {"user_id": settings.TWITCH_BROADCASTER_ID})).get("data") or []
+        if data:
+            return datetime.fromisoformat(data[0]["started_at"].replace("Z", "+00:00"))
+    except Exception as e:
+        logger.warning(f"⚠️ [TCG] Début du live inconnu ({e}) : limite au jour.")
+    return datetime.now(PARIS).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
 async def handle_redemption(event: dict) -> bool:
     cfg = (await get_config())["reward"]
     reward = event.get("reward") or {}
     if not cfg["reward_id"] or reward.get("id") != cfg["reward_id"]:
         return False
     uid, name = str(event.get("user_id") or ""), event.get("user_name") or "?"
+    since = await _stream_started()          # une fois par stream (pas par jour : il peut y avoir deux lives le même jour)
     async with get_db_connection() as db:
-        cur = await db.execute("SELECT 1 FROM tcg_boosters WHERE owner_id = $1 AND source = 'récompense du jour' "
-                               "AND (created_at AT TIME ZONE 'Europe/Paris')::date = $2", (uid, datetime.now(PARIS).date()))
+        cur = await db.execute("SELECT 1 FROM tcg_boosters WHERE owner_id = $1 AND source = 'récompense du jour' AND created_at >= $2", (uid, since))
         already = await cur.fetchone()
     from app.services import podium_service as P
     if already:
         await P._resolve_redemption(event.get("id") or "", cfg["reward_id"], ok=False)
-        await _say(f"@{name} tu as déjà eu ton booster aujourd'hui : reviens demain ! (points remboursés)")
+        await _say(f"@{name} tu as déjà eu ton booster pendant ce live : reviens au prochain ! (points remboursés)")
         return True
     await grant_booster(uid, name, cfg["kind"], "récompense du jour")
     await P._resolve_redemption(event.get("id") or "", cfg["reward_id"], ok=True)
-    await _say(f"🃏 @{name} reçoit son {KINDS[cfg['kind']]['name']} du jour ! Ouvre-le sur fel-x.icu/cartes ou tape !{(await get_config())['open_command']}.")
+    await _say(f"🃏 @{name} reçoit son {KINDS[cfg['kind']]['name']} du live ! Ouvre-le sur fel-x.icu/cartes ou tape !{(await get_config())['open_command']}.")
     return True
 
 
@@ -719,7 +733,7 @@ async def open_on_stream(user_id: str, display: str):
     try:
         res = await open_booster(user_id)
     except ValueError:
-        await _say(f"@{display} tu n'as aucun booster à ouvrir. Ils se gagnent avec la récompense du jour, le podium, les subs et les bits !")
+        await _say(f"@{display} tu n'as aucun booster à ouvrir. Ils se gagnent avec la récompense de points de chaîne, le podium, les subs et les bits !")
         return
     overlay["seq"] += 1
     overlay["queue"].append({"id": overlay["seq"], **res})

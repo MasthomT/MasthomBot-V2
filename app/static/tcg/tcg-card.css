@@ -54,7 +54,7 @@
 
 /* ── types : couleur du badge, liseré à gauche et mise en scène de l'illustration ── */
 .tcg.t-viewer { --t: #45d6c8; } .tcg.t-moderateur { --t: #3ee08a; } .tcg.t-clip { --t: #ff5a76; }
-.tcg.t-clipper { --t: #ffa24a; } .tcg.t-streamer { --t: #ffd25a; } .tcg.t-moment { --t: #ff7ad9; }
+.tcg.t-clipper { --t: #ffa24a; } .tcg.t-categorie { --t: #9b8cff; } .tcg.t-streamer { --t: #ffd25a; } .tcg.t-moment { --t: #ff7ad9; }
 .tcg .tcg-type { display: inline-flex; align-items: center; gap: .4em; color: #0b0d16; background: var(--t, var(--c)); box-shadow: 0 0 .6em color-mix(in srgb, var(--t, var(--c)) 45%, transparent); }
 .tcg .tcg-type svg { width: 1.15em; height: 1.15em; }
 .tcg-in::after { content: ''; position: absolute; left: 0; top: 12%; bottom: 12%; width: calc(var(--w) * .011); border-radius: 0 9px 9px 0;
@@ -80,6 +80,11 @@
 @keyframes tcg-rec { 50% { opacity: .2; } }
 .tcg.t-clipper .tcg-art .av.big { left: 50%; right: auto; top: 50%; bottom: auto; width: 40%; transform: translate(-50%, -50%);
   box-shadow: 0 0 0 2.5px #0c0d16, 0 0 0 5px var(--t), 0 0 1.2em color-mix(in srgb, var(--t) 60%, transparent); }
+/* Catégorie : la jaquette du jeu */
+.tcg-art .box { position: absolute; left: 50%; top: 50%; height: 86%; aspect-ratio: 285 / 380; transform: translate(-50%, -50%); border-radius: calc(var(--w) * .018);
+  background: #222 center / cover no-repeat; box-shadow: 0 0 0 2px #0c0d16, 0 0 0 4px var(--t), 0 .5em 1.4em #000c, 0 0 1.2em color-mix(in srgb, var(--t) 45%, transparent); }
+.tcg-art .box.ph { display: flex; align-items: center; justify-content: center; background: linear-gradient(150deg, color-mix(in srgb, var(--t) 40%, #14152a), #0a0a14); }
+.tcg-art .box.ph svg { width: 60%; height: 60%; }
 /* Viewer / Modérateur : carte d'identité */
 .tcg-art .pic.id { background: linear-gradient(150deg, color-mix(in srgb, var(--t) 30%, #14152a), #0a0a14); }
 .tcg-art .pic.id .bd { position: absolute; inset: -10%; background: center / cover no-repeat; filter: blur(calc(var(--w) * .03)) brightness(.5) saturate(1.3); }

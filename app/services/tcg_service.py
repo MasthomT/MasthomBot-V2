@@ -1,4 +1,4 @@
-"""TCG Fel-X : cartes à collectionner tirées de la chaîne (viewers, clips, clippers, streamer, moments).
+"""TCG Fel-X : cartes à collectionner tirées de la chaîne (viewers, clips, clippers, catégories, streamer, moments).
 
 - Catalogue : tcg_cards. Une carte « brouillon » suit les chiffres de la chaîne à chaque synchronisation ;
   une fois publiée, elle est figée (ses vues, son rang… sont ceux du jour de sa sortie).
@@ -34,7 +34,7 @@ RARITIES = [
 ]
 RARITY_KEYS = [r[0] for r in RARITIES]
 COPIES = {r[0]: r[2] for r in RARITIES}
-TYPES = ["viewer", "moderateur", "clip", "clipper", "streamer", "moment"]
+TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "moment"]
 PEOPLE = ("viewer", "moderateur")   # cartes d'une personne du t'chat (un modo a une carte Modérateur)
 STATUSES = ["draft", "published", "proposed", "rejected", "retired"]
 # Part des cartes d'un type (du meilleur au moins bon) pour chaque rareté calculée.
@@ -138,6 +138,28 @@ def rank_rarities(scores: dict) -> dict:
     return out
 
 
+# Clips : rareté selon les vues, par rapport à la moyenne des vues des clips de la chaîne
+CLIP_STEPS = [("legendaire", 6.0), ("epique", 4.0), ("rare", 2.0), ("commune", 1.0)]   # ≥ 6× la moyenne → Légendaire…
+
+
+def clip_rarities(views: dict) -> dict:
+    """{ref: vues} → {ref: rareté} : Base sous la moyenne, Commune dès la moyenne, Rare 2×, Épique 4×, Légendaire 6×."""
+    if not views:
+        return {}
+    mean = max(1.0, sum(views.values()) / len(views))
+    return {r: next((k for k, m in CLIP_STEPS if v >= mean * m), "base") for r, v in views.items()}
+
+
+# Catégories : rareté selon les heures de live passées dessus (de Commune à Légendaire)
+CATEGORY_STEPS = [("legendaire", 150), ("epique", 60), ("rare", 20), ("commune", 0)]
+CATEGORY_MIN_HOURS = 1          # en dessous : passage éclair, pas de carte
+CATEGORY_SKIP = {"unlisted on twitch"}
+
+
+def category_rarity(hours: float) -> str:
+    return next(k for k, h in CATEGORY_STEPS if hours >= h)
+
+
 def percentiles(values: dict) -> dict:
     """{ref: valeur} → {ref: 0..1} (1 = la plus haute)."""
     refs = sorted(values, key=lambda r: values[r])
@@ -195,6 +217,53 @@ async def _games(session, ids: list) -> dict:
     for k in range(0, len(ids), 100):
         data = await _get(session, "games", [("id", i) for i in ids[k:k + 100]])
         out.update({g["id"]: g["name"] for g in data.get("data", [])})
+    return out
+
+
+SULLY = "https://sullygnome.com"
+SULLY_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; FelX-TCG)", "X-Requested-With": "XMLHttpRequest"}
+
+
+async def _category_hours(session, login: str) -> list:
+    """Heures de live par catégorie depuis toujours (stats publiques de SullyGnome) : [{name, game_id, hours, avg, max, box}]."""
+    async with session.get(f"{SULLY}/channel/{login}/365/games", headers=SULLY_HEADERS, timeout=aiohttp.ClientTimeout(total=20)) as r:
+        page = await r.text()
+    m = re.search(r'PageInfo = \{.*?"id":(\d+)', page)
+    if not m:
+        raise RuntimeError("SullyGnome : chaîne introuvable")
+    sid, rows, start = m.group(1), [], 0
+    while True:
+        url = f"{SULLY}/api/tables/channeltables/games/3650/{sid}/%20/1/2/desc/{start}/100"
+        async with session.get(url, headers=SULLY_HEADERS, timeout=aiohttp.ClientTimeout(total=20)) as r:
+            data = await r.json(content_type=None)
+        page_rows = data.get("data") or []
+        rows += page_rows
+        start += 100
+        if not page_rows or start >= int(data.get("recordsTotal") or 0):
+            break
+    out = []
+    for r in rows:
+        parts = (r.get("gamesplayed") or "").split("|")
+        name = parts[0].strip()
+        gid = (re.search(r"ttv-boxart/(\d+)", parts[2]) or [None, ""])[1] if len(parts) > 2 else ""
+        out.append(dict(name=name, game_id=gid, hours=(r.get("streamtime") or 0) / 60, avg=r.get("avgviewers") or 0, max=r.get("maxviewers") or 0,
+                        box=f"https://static-cdn.jtvnw.net/ttv-boxart/{gid}-285x380.jpg" if gid else ""))
+    # jaquettes officielles de Twitch (celles de SullyGnome sont parfois périmées)
+    arts = {}
+    ids = [o["game_id"] for o in out if o["game_id"]]
+    for k in range(0, len(ids), 100):
+        for g in (await _get(session, "games", [("id", i) for i in ids[k:k + 100]])).get("data") or []:
+            arts[g["id"]] = g
+    names = [o["name"] for o in out if o["game_id"] not in arts]      # id inconnu de Twitch (jeu fusionné…) : on cherche par nom
+    for k in range(0, len(names), 100):
+        for g in (await _get(session, "games", [("name", n) for n in names[k:k + 100]])).get("data") or []:
+            arts[g["name"].casefold()] = g
+    for o in out:
+        g = arts.get(o["game_id"]) or arts.get(o["name"].casefold())
+        if g:
+            o["game_id"] = o["game_id"] or g["id"]
+            if g.get("box_art_url"):
+                o["box"] = g["box_art_url"].replace("{width}", "285").replace("{height}", "380")
     return out
 
 
@@ -517,6 +586,12 @@ async def sync_all() -> dict:
             users = await _users(s, [c["creator_id"] for c in clips])
             sync_state["step"] = "Viewers (followers qui ont déjà parlé)…"
             viewer_cards = await _viewer_cards(s, bid)
+            sync_state["step"] = "Catégories (heures de live)…"
+            try:
+                categories = await _category_hours(s, me.get("login") or settings.TWITCH_CHANNEL.replace("#", ""))
+            except Exception as e:      # site externe indisponible : on garde les cartes Catégorie existantes
+                logger.warning(f"⚠️ [TCG] Heures par catégorie indisponibles ({e}) : cartes Catégorie inchangées.")
+                categories = []
 
         now = datetime.now(timezone.utc)
         cards = []
@@ -524,7 +599,7 @@ async def sync_all() -> dict:
         # ── Clips ──
         views = {c["id"]: c.get("view_count", 0) for c in clips}
         age = {c["id"]: -datetime.fromisoformat(c["created_at"].replace("Z", "+00:00")).timestamp() for c in clips}
-        rar, pv, pa = rank_rarities(views), percentiles(views), percentiles(age)
+        rar, pv, pa = clip_rarities(views), percentiles(views), percentiles(age)
         for c in clips:
             game = games.get(c.get("game_id"), "")
             dur = int(round(c.get("duration") or 0))
@@ -558,6 +633,19 @@ async def sync_all() -> dict:
                 flavor=f"Meilleur clip : « {best['title'].strip()} » ({fmt_int(best['view_count'])} vues).\nPremier clip le {fr_date(first['created_at'])}.",
                 rarity=rar[k], score=b["views"], attack=power(pv[k], rar[k], k + "a"), defense=power(pc[k], rar[k], k + "d")))
 
+        # ── Catégories : selon les heures de live passées dessus ──
+        cats = [c for c in categories if c["hours"] >= CATEGORY_MIN_HOURS and c["name"].casefold() not in CATEGORY_SKIP and (c["game_id"] or c["name"])]
+        hrs = {c["game_id"] or c["name"]: c["hours"] for c in cats}
+        avg = {c["game_id"] or c["name"]: c["avg"] for c in cats}
+        ph, pa = percentiles(hrs), percentiles(avg)
+        for i, c in enumerate(sorted(cats, key=lambda c: -c["hours"])):
+            k, h, r = c["game_id"] or c["name"], round(c["hours"]), category_rarity(c["hours"])
+            cards.append(dict(
+                type="categorie", ref=k, title=c["name"], subtitle=("Catégorie la plus streamée" if i == 0 else f"{i + 1}ᵉ catégorie la plus streamée"),
+                image=c["box"], info=[["Heures de live", f"{fmt_int(h)} h"], ["Record", f"{fmt_int(c['max'])} viewers"]],
+                flavor=f"{fmt_int(h)} h de live sur la chaîne.\nEn moyenne {fmt_int(c['avg'])} viewers, record à {fmt_int(c['max'])}.",
+                rarity=r, score=c["hours"], attack=power(ph[k], r, k + "a"), defense=power(pa[k], r, k + "d")))
+
         # ── Viewers : followers qui ont déjà parlé ──
         cards += viewer_cards
 
@@ -582,7 +670,7 @@ async def sync_all() -> dict:
                     c["rarity"] = lr
                 counts[await _upsert(db, c)] += 1
             counts["removed"] = await _prune_viewers(db, {c["ref"] for c in viewer_cards})
-        counts["clips"], counts["clippers"], counts["viewers"] = len(clips), len(by), len(viewer_cards)
+        counts["clips"], counts["clippers"], counts["viewers"], counts["categories"] = len(clips), len(by), len(viewer_cards), len(cats)
         sync_state.update(counts=counts, last=datetime.now(timezone.utc).isoformat(), step="Terminé")
         logger.info(f"🃏 [TCG] Synchronisation : {counts}")
     except Exception as e:

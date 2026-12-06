@@ -105,3 +105,15 @@ def test_take_diversifies_types():
     assert used == {"clip", "clipper"}                  # 2 tirages : un clip ET un clipper, malgré 50 fois plus de clips
     # la rareté n'est jamais changée par la diversité
     assert B._take(pool, "commune", rng, used) >= 2000
+
+
+def test_clip_rarities_from_mean():
+    from app.services.tcg_service import clip_rarities
+    views = {str(i): 10 for i in range(96)} | {"a": 25, "b": 45, "c": 70, "d": 3}
+    r = clip_rarities(views)            # moyenne ≈ 11
+    assert r["d"] == "base" and r["0"] == "base" and r["a"] == "rare" and r["b"] == "epique" and r["c"] == "legendaire"
+
+
+def test_category_rarity_hours():
+    from app.services.tcg_service import category_rarity
+    assert [category_rarity(h) for h in (1, 20, 60, 150, 400)] == ["commune", "rare", "epique", "legendaire", "legendaire"]
