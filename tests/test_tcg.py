@@ -98,13 +98,23 @@ def test_take_diversifies_types():
     from app.services import tcg_boosters as B
     rng = _r.Random(3)
     pool = {r: [] for r in B.ORDER}
-    pool["base"] = [[i, 1000, "clip"] for i in range(500)] + [[1000 + i, 1000, "clipper"] for i in range(10)]
+    pool["base"] = [[i, 10**6, "clip"] for i in range(500)] + [[1000 + i, 10**6, "clipper"] for i in range(10)]
     pool["commune"] = [[2000 + i, 500, "viewer"] for i in range(20)]
-    used = set()
-    first = {B._take(pool, "base", rng, used) for _ in range(2)}
-    assert used == {"clip", "clipper"}                  # 2 tirages : un clip ET un clipper, malgré 50 fois plus de clips
+    picks = [B._take(pool, "base", rng) for _ in range(3000)]
+    share = sum(p >= 1000 for p in picks) / len(picks)
+    assert 0.08 < share < 0.2          # ~12 % de clippers (racine 10 contre racine 500), pas 2 % comme un tirage carte par carte
     # la rareté n'est jamais changée par la diversité
-    assert B._take(pool, "commune", rng, used) >= 2000
+    assert B._take(pool, "commune", rng) >= 2000
+
+
+def test_take_single_streamer_card_stays_rare():
+    import random as _r
+    from app.services import tcg_boosters as B
+    rng = _r.Random(5)
+    pool = {r: [] for r in B.ORDER}
+    pool["epique"] = [[i, 10**6, "viewer"] for i in range(24)] + [[100 + i, 10**6, "categorie"] for i in range(20)] + [[999, 10**6, "streamer"]]
+    picks = [B._take(pool, "epique", rng) for _ in range(5000)]
+    assert picks.count(999) / len(picks) < 0.05     # la carte du streamer ne sort plus dans 1 épique sur 3
 
 
 def test_clip_rarities_from_mean():

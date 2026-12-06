@@ -162,10 +162,13 @@ async def _pool(db) -> dict:
     return pool
 
 
+TYPE_WEIGHT = {"streamer": 0.25}     # la carte du streamer : une vraie trouvaille, pas un tirage courant
+
+
 def _take(pool: dict, rarity: str, rng=random, used_types: set | None = None):
     """Prend une carte de cette rareté (ou en dessous si épuisée). Renvoie l'id ou None.
-    Diversité : on tire d'abord un TYPE au hasard parmi ceux qui ont des cartes à cette rareté (en évitant ceux déjà
-    sortis dans le booster), puis une carte de ce type. Sinon les clips (bien plus nombreux) rempliraient tout.
+    Diversité : on tire d'abord un TYPE parmi ceux qui ont des cartes à cette rareté (en évitant ceux déjà sortis dans
+    le booster), pondéré par la racine de son nombre de cartes, puis une carte de ce type.
     La rareté, elle, a déjà été tirée avec les vrais taux : elle ne change pas."""
     for r in reversed(ORDER[:ORDER.index(rarity) + 1]):
         cands = [c for c in pool[r] if c[1] > 0]
@@ -174,8 +177,10 @@ def _take(pool: dict, rarity: str, rng=random, used_types: set | None = None):
             for c in cands:
                 by_type.setdefault(c[2] if len(c) > 2 else None, []).append(c)
             types = sorted(by_type, key=str)
-            fresh = [t for t in types if t not in (used_types or set())]
-            t = rng.choice(fresh or types)
+            # poids d'un type = racine de son nombre de cartes (les clips ne remplissent plus tout, mais un type à
+            # carte unique comme le Streamer reste rare), divisé par 2 s'il est déjà sorti dans ce booster
+            used = used_types or set()
+            t = rng.choices(types, weights=[len(by_type[x]) ** 0.5 * (0.5 if x in used else 1) * TYPE_WEIGHT.get(x, 1) for x in types])[0]
             c = rng.choice(by_type[t])
             c[1] -= 1
             if used_types is not None:
