@@ -147,24 +147,35 @@ def booster_slots(kind: str) -> list:
 
 
 async def _pool(db) -> dict:
-    """Cartes publiées ayant encore des exemplaires libres, par rareté : {rareté: [(id, libres)]}."""
-    cur = await db.execute("SELECT c.id, c.rarity, (SELECT count(*) FROM tcg_copies k WHERE k.card_id = c.id) AS minted "
+    """Cartes publiées ayant encore des exemplaires libres, par rareté : {rareté: [[id, libres, type]]}."""
+    cur = await db.execute("SELECT c.id, c.rarity, c.type, (SELECT count(*) FROM tcg_copies k WHERE k.card_id = c.id) AS minted "
                            "FROM tcg_cards c WHERE c.status = 'published'")
     pool = {r: [] for r in ORDER}
     for row in await cur.fetchall():
         free = T.COPIES.get(row["rarity"], 0) - row["minted"]
         if free > 0 and row["rarity"] in pool:
-            pool[row["rarity"]].append([row["id"], free])
+            pool[row["rarity"]].append([row["id"], free, row["type"]])
     return pool
 
 
-def _take(pool: dict, rarity: str, rng=random):
-    """Prend une carte de cette rareté (ou en dessous si épuisée). Renvoie l'id ou None."""
+def _take(pool: dict, rarity: str, rng=random, used_types: set | None = None):
+    """Prend une carte de cette rareté (ou en dessous si épuisée). Renvoie l'id ou None.
+    Diversité : on tire d'abord un TYPE au hasard parmi ceux qui ont des cartes à cette rareté (en évitant ceux déjà
+    sortis dans le booster), puis une carte de ce type. Sinon les clips (bien plus nombreux) rempliraient tout.
+    La rareté, elle, a déjà été tirée avec les vrais taux : elle ne change pas."""
     for r in reversed(ORDER[:ORDER.index(rarity) + 1]):
         cands = [c for c in pool[r] if c[1] > 0]
         if cands:
-            c = rng.choice(cands)
+            by_type = {}
+            for c in cands:
+                by_type.setdefault(c[2] if len(c) > 2 else None, []).append(c)
+            types = sorted(by_type, key=str)
+            fresh = [t for t in types if t not in (used_types or set())]
+            t = rng.choice(fresh or types)
+            c = rng.choice(by_type[t])
             c[1] -= 1
+            if used_types is not None:
+                used_types.add(t)
             return c[0]
     return None
 
@@ -184,9 +195,9 @@ async def draw_cards(owner_id: str, owner_name: str, minimums: list, source: str
     async with _lock:
         async with get_db_connection() as db:
             pool = await _pool(db)
-            ids = []
+            ids, used = [], set()
             for m in minimums:
-                card_id = _take(pool, pick_rarity(m))
+                card_id = _take(pool, pick_rarity(m), used_types=used)
                 if card_id is None:
                     break
                 ids.append(await _mint(db, card_id, owner_id, owner_name, source, revealed))

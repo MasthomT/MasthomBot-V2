@@ -91,3 +91,17 @@ def test_viewer_rarities_roles_and_range():
     assert viewer_score(12, 100, 1) > viewer_score(0, 300, 1)
     assert viewer_score(0, 100, 1) > viewer_score(0, 100, 300)
     assert is_bot_name("StreamElements") and is_bot_name("streamforlovebot") and not is_bot_name("caif0")
+
+
+def test_take_diversifies_types():
+    import random as _r
+    from app.services import tcg_boosters as B
+    rng = _r.Random(3)
+    pool = {r: [] for r in B.ORDER}
+    pool["base"] = [[i, 1000, "clip"] for i in range(500)] + [[1000 + i, 1000, "clipper"] for i in range(10)]
+    pool["commune"] = [[2000 + i, 500, "viewer"] for i in range(20)]
+    used = set()
+    first = {B._take(pool, "base", rng, used) for _ in range(2)}
+    assert used == {"clip", "clipper"}                  # 2 tirages : un clip ET un clipper, malgré 50 fois plus de clips
+    # la rareté n'est jamais changée par la diversité
+    assert B._take(pool, "commune", rng, used) >= 2000
