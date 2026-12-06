@@ -156,6 +156,22 @@ CATEGORY_MIN_HOURS = 1          # en dessous : passage éclair, pas de carte
 CATEGORY_SKIP = {"unlisted on twitch"}
 
 
+PARTNER_TIERS = [("legendaire", 0.07), ("epique", 0.18), ("rare", 0.30)]   # selon les followers ; le reste Commune
+
+
+def partner_rarities(followers: dict) -> dict:
+    refs = sorted(followers, key=lambda r: -followers[r])
+    out, start = {}, 0
+    for key, share in PARTNER_TIERS:
+        end = max(start, start + round(len(refs) * share))
+        for r in refs[start:end]:
+            out[r] = key
+        start = end
+    for r in refs[start:]:
+        out[r] = "commune"
+    return out
+
+
 def category_rarity(hours: float) -> str:
     return next(k for k, h in CATEGORY_STEPS if hours >= h)
 
@@ -217,6 +233,25 @@ async def _games(session, ids: list) -> dict:
     for k in range(0, len(ids), 100):
         data = await _get(session, "games", [("id", i) for i in ids[k:k + 100]])
         out.update({g["id"]: g["name"] for g in data.get("data", [])})
+    return out
+
+
+async def _partner_streamers(session) -> list:
+    """Streamers partenaires suivis par le bot (lives annoncés) : profil Twitch, followers, dernière catégorie, raids échangés."""
+    async with get_db_connection() as db:
+        logins = [r["login"].lower() for r in await (await db.execute("SELECT login FROM tracked_streamers WHERE is_active = 1")).fetchall()]
+        raids = {r["u"]: r["n"] for r in await (await db.execute(
+            "SELECT lower(username) AS u, count(*) AS n FROM stream_events WHERE event_type IN ('raid', 'raid_in', 'raid_sent') GROUP BY 1")).fetchall()}
+    out = []
+    for k in range(0, len(logins), 100):
+        users = (await _get(session, "users", [("login", l) for l in logins[k:k + 100]])).get("data") or []
+        chans = {c["broadcaster_id"]: c for c in (await _get(session, "channels", [("broadcaster_id", u["id"]) for u in users])).get("data") or []} if users else {}
+        for u in users:
+            try:
+                fol = (await _get(session, "channels/followers", [("broadcaster_id", u["id"]), ("first", "1")])).get("total", 0)
+            except Exception:
+                fol = 0
+            out.append(dict(user=u, followers=fol, game=(chans.get(u["id"]) or {}).get("game_name", ""), raids=raids.get(u["login"].lower(), 0)))
     return out
 
 
@@ -586,6 +621,8 @@ async def sync_all() -> dict:
             users = await _users(s, [c["creator_id"] for c in clips])
             sync_state["step"] = "Viewers (followers qui ont déjà parlé)…"
             viewer_cards = await _viewer_cards(s, bid)
+            sync_state["step"] = "Streamers partenaires…"
+            partners = await _partner_streamers(s)
             sync_state["step"] = "Catégories (heures de live)…"
             try:
                 categories = await _category_hours(s, me.get("login") or settings.TWITCH_CHANNEL.replace("#", ""))
@@ -659,6 +696,22 @@ async def sync_all() -> dict:
                 flavor=f"Sur Twitch depuis le {fr_date(created)} ({years} an{'s' if years > 1 else ''}).\nAccompagné de Félix, le chat noir aux yeux verts.",
                 signature=channel_name if r == "unique" else "", rarity=r, score=0, attack=atk, defense=dfn))
 
+        # ── Streamers partenaires : rareté selon leurs followers ──
+        fol = {p["user"]["id"]: p["followers"] for p in partners}
+        rds = {p["user"]["id"]: p["raids"] for p in partners}
+        prar, pf, pr = partner_rarities(fol), percentiles(fol), percentiles(rds)
+        for p in partners:
+            u, k = p["user"], p["user"]["id"]
+            created_p = datetime.fromisoformat(u["created_at"].replace("Z", "+00:00"))
+            raid_txt = f"{p['raids']} raid{'s' if p['raids'] > 1 else ''} échangé{'s' if p['raids'] > 1 else ''} avec {channel_name}." if p["raids"] else f"Partenaire de {channel_name}."
+            cards.append(dict(
+                type="streamer", ref=f"partner-{k}", title=u.get("display_name") or u["login"], subtitle="Streamer partenaire" + (f" · {p['game']}" if p["game"] else ""),
+                image=u.get("offline_image_url") or u.get("profile_image_url", ""), avatar=u.get("profile_image_url", ""),
+                info=[["Followers", fmt_int(p["followers"])], ["Raids", fmt_int(p["raids"])]],
+                flavor=f"Sur Twitch depuis le {fr_date(created_p)}.\n{raid_txt}",
+                link=f"https://www.twitch.tv/{u['login']}", link_label="Chaîne",
+                rarity=prar[k], score=p["followers"], attack=power(pf[k], prar[k], k + "a"), defense=power(pr[k], prar[k], k + "d")))
+
         counts = {"new": 0, "updated": 0, "frozen": 0}
         async with get_db_connection() as db:
             await _retype_people(db, viewer_cards)
@@ -670,7 +723,7 @@ async def sync_all() -> dict:
                     c["rarity"] = lr
                 counts[await _upsert(db, c)] += 1
             counts["removed"] = await _prune_viewers(db, {c["ref"] for c in viewer_cards})
-        counts["clips"], counts["clippers"], counts["viewers"], counts["categories"] = len(clips), len(by), len(viewer_cards), len(cats)
+        counts["clips"], counts["clippers"], counts["viewers"], counts["categories"], counts["partners"] = len(clips), len(by), len(viewer_cards), len(cats), len(partners)
         sync_state.update(counts=counts, last=datetime.now(timezone.utc).isoformat(), step="Terminé")
         logger.info(f"🃏 [TCG] Synchronisation : {counts}")
     except Exception as e:

@@ -112,7 +112,7 @@ def test_take_single_streamer_card_stays_rare():
     from app.services import tcg_boosters as B
     rng = _r.Random(5)
     pool = {r: [] for r in B.ORDER}
-    pool["epique"] = [[i, 10**6, "viewer"] for i in range(24)] + [[100 + i, 10**6, "categorie"] for i in range(20)] + [[999, 10**6, "streamer"]]
+    pool["epique"] = [[i, 10**6, "viewer", 1.0] for i in range(24)] + [[100 + i, 10**6, "categorie", 1.0] for i in range(20)] + [[999, 10**6, "streamer", B.card_weight("streamer", "streamer-epique")]]
     picks = [B._take(pool, "epique", rng) for _ in range(5000)]
     assert picks.count(999) / len(picks) < 0.05     # la carte du streamer ne sort plus dans 1 épique sur 3
 

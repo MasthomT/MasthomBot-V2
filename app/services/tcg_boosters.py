@@ -151,24 +151,26 @@ def booster_slots(kind: str) -> list:
 
 
 async def _pool(db) -> dict:
-    """Cartes publiées ayant encore des exemplaires libres, par rareté : {rareté: [[id, libres, type]]}."""
-    cur = await db.execute("SELECT c.id, c.rarity, c.type, (SELECT count(*) FROM tcg_copies k WHERE k.card_id = c.id) AS minted "
+    """Cartes publiées ayant encore des exemplaires libres, par rareté : {rareté: [[id, libres, type, poids]]}."""
+    cur = await db.execute("SELECT c.id, c.rarity, c.type, c.ref, (SELECT count(*) FROM tcg_copies k WHERE k.card_id = c.id) AS minted "
                            "FROM tcg_cards c WHERE c.status = 'published'")
     pool = {r: [] for r in ORDER}
     for row in await cur.fetchall():
         free = T.COPIES.get(row["rarity"], 0) - row["minted"]
         if free > 0 and row["rarity"] in pool:
-            pool[row["rarity"]].append([row["id"], free, row["type"]])
+            pool[row["rarity"]].append([row["id"], free, row["type"], card_weight(row["type"], row["ref"])])
     return pool
 
 
-TYPE_WEIGHT = {"streamer": 0.25}     # la carte du streamer : une vraie trouvaille, pas un tirage courant
+def card_weight(type_: str, ref) -> float:
+    """Les cartes de Masthou (Streamer « streamer-… ») : une vraie trouvaille, 4 fois moins fréquentes qu'une autre carte."""
+    return 0.25 if type_ == "streamer" and str(ref or "").startswith("streamer-") else 1.0
 
 
 def _take(pool: dict, rarity: str, rng=random, used_types: set | None = None):
     """Prend une carte de cette rareté (ou en dessous si épuisée). Renvoie l'id ou None.
     Diversité : on tire d'abord un TYPE parmi ceux qui ont des cartes à cette rareté (en évitant ceux déjà sortis dans
-    le booster), pondéré par la racine de son nombre de cartes, puis une carte de ce type.
+    le booster), pondéré par la racine de son nombre de cartes, puis une carte de ce type (cartes de Masthou plus rares).
     La rareté, elle, a déjà été tirée avec les vrais taux : elle ne change pas."""
     for r in reversed(ORDER[:ORDER.index(rarity) + 1]):
         cands = [c for c in pool[r] if c[1] > 0]
@@ -180,8 +182,9 @@ def _take(pool: dict, rarity: str, rng=random, used_types: set | None = None):
             # poids d'un type = racine de son nombre de cartes (les clips ne remplissent plus tout, mais un type à
             # carte unique comme le Streamer reste rare), divisé par 2 s'il est déjà sorti dans ce booster
             used = used_types or set()
-            t = rng.choices(types, weights=[len(by_type[x]) ** 0.5 * (0.5 if x in used else 1) * TYPE_WEIGHT.get(x, 1) for x in types])[0]
-            c = rng.choice(by_type[t])
+            w = lambda c: c[3] if len(c) > 3 else 1.0
+            t = rng.choices(types, weights=[sum(w(c) for c in by_type[x]) ** 0.5 * (0.5 if x in used else 1) for x in types])[0]
+            c = rng.choices(by_type[t], weights=[w(c) for c in by_type[t]])[0]
             c[1] -= 1
             if used_types is not None:
                 used_types.add(t)
