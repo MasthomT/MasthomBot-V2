@@ -25,11 +25,12 @@ logger = logging.getLogger("masthbot.tcg")
 
 # (clé, nom, exemplaires, chance d'apparition en %)
 RARITIES = [
-    ("base", "Base", 1000, 56.6),
+    ("base", "Base", 1000, 56.4),
     ("commune", "Commune", 500, 27.8),
     ("rare", "Rare", 100, 10.0),
     ("epique", "Épique", 50, 5.0),
     ("legendaire", "Légendaire", 10, 0.5),
+    ("mythique", "Mythique", 5, 0.2),
     ("unique", "1 of 1", 1, 0.1),
 ]
 RARITY_KEYS = [r[0] for r in RARITIES]
@@ -40,7 +41,7 @@ STATUSES = ["draft", "published", "proposed", "rejected", "retired"]
 # Part des cartes d'un type (du meilleur au moins bon) pour chaque rareté calculée.
 # « 1 of 1 » n'est jamais attribuée automatiquement : seulement à la main (et à la carte Streamer).
 TIERS = [("legendaire", 0.01), ("epique", 0.05), ("rare", 0.15), ("commune", 0.45)]
-BONUS = {"base": 0, "commune": 25, "rare": 60, "epique": 100, "legendaire": 160, "unique": 220}
+BONUS = {"base": 0, "commune": 25, "rare": 60, "epique": 100, "legendaire": 160, "mythique": 190, "unique": 220}
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 PARIS = ZoneInfo("Europe/Paris")
 
@@ -118,6 +119,14 @@ def duration_label(days: float) -> str:
     if days >= 30:
         return f"{int(days // 30)} mois"
     return f"{max(1, int(days))} j"
+
+
+def crown(rarities: dict, scores: dict) -> dict:
+    """La meilleure carte d'un type (score le plus haut), si elle est Légendaire, devient Mythique."""
+    top = max((r for r in rarities if rarities[r] == "legendaire"), key=lambda r: scores.get(r, 0), default=None)
+    if top is not None and scores.get(top, 0) >= max(scores.values(), default=0):
+        rarities[top] = "mythique"
+    return rarities
 
 
 def rank_rarities(scores: dict) -> dict:
@@ -636,7 +645,7 @@ async def sync_all() -> dict:
         # ── Clips ──
         views = {c["id"]: c.get("view_count", 0) for c in clips}
         age = {c["id"]: -datetime.fromisoformat(c["created_at"].replace("Z", "+00:00")).timestamp() for c in clips}
-        rar, pv, pa = clip_rarities(views), percentiles(views), percentiles(age)
+        rar, pv, pa = crown(clip_rarities(views), views), percentiles(views), percentiles(age)
         for c in clips:
             game = games.get(c.get("game_id"), "")
             dur = int(round(c.get("duration") or 0))
@@ -657,7 +666,7 @@ async def sync_all() -> dict:
             b["clips"].append(c); b["views"] += c.get("view_count", 0)
         tot = {k: b["views"] for k, b in by.items()}
         cnt = {k: len(b["clips"]) for k, b in by.items()}
-        rar, pv, pc = rank_rarities(tot), percentiles(tot), percentiles(cnt)
+        rar, pv, pc = crown(rank_rarities(tot), tot), percentiles(tot), percentiles(cnt)
         ranking = sorted(tot, key=lambda k: -tot[k])
         for k, b in by.items():
             best = max(b["clips"], key=lambda c: c.get("view_count", 0))
@@ -676,7 +685,7 @@ async def sync_all() -> dict:
         avg = {c["game_id"] or c["name"]: c["avg"] for c in cats}
         ph, pa = percentiles(hrs), percentiles(avg)
         for i, c in enumerate(sorted(cats, key=lambda c: -c["hours"])):
-            k, h, r = c["game_id"] or c["name"], round(c["hours"]), category_rarity(c["hours"])
+            k, h, r = c["game_id"] or c["name"], round(c["hours"]), ("mythique" if i == 0 and category_rarity(c["hours"]) == "legendaire" else category_rarity(c["hours"]))
             cards.append(dict(
                 type="categorie", ref=k, title=c["name"], subtitle=("Catégorie la plus streamée" if i == 0 else f"{i + 1}ᵉ catégorie la plus streamée"),
                 image=c["box"], info=[["Heures de live", f"{fmt_int(h)} h"], ["Record", f"{fmt_int(c['max'])} viewers"]],
@@ -699,7 +708,7 @@ async def sync_all() -> dict:
         # ── Streamers partenaires : rareté selon leurs followers ──
         fol = {p["user"]["id"]: p["followers"] for p in partners}
         rds = {p["user"]["id"]: p["raids"] for p in partners}
-        prar, pf, pr = partner_rarities(fol), percentiles(fol), percentiles(rds)
+        prar, pf, pr = crown(partner_rarities(fol), fol), percentiles(fol), percentiles(rds)
         for p in partners:
             u, k = p["user"], p["user"]["id"]
             created_p = datetime.fromisoformat(u["created_at"].replace("Z", "+00:00"))

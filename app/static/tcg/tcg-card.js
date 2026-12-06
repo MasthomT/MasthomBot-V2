@@ -7,6 +7,7 @@
     rare:       { name: 'Rare' },
     epique:     { name: 'Épique' },
     legendaire: { name: 'Légendaire' },
+    mythique:   { name: 'Mythique' },
     unique:     { name: '1 of 1' },
   };
   const TYPES = { viewer: 'Viewer', moderateur: 'Modérateur', clip: 'Clip', clipper: 'Clipper', categorie: 'Catégorie', streamer: 'Streamer', moment: 'Moment' };
@@ -17,6 +18,7 @@
     rare: '<path d="M12 3 L20 12 L12 21 L4 12 Z"/>',
     epique: '<path d="M12 3 L19.8 7.5 V16.5 L12 21 L4.2 16.5 V7.5 Z"/>',
     legendaire: '<path d="M12 2.8 L14.6 9 L21.2 9.4 L16.1 13.6 L17.8 20.2 L12 16.6 L6.2 20.2 L7.9 13.6 L2.8 9.4 L9.4 9 Z"/>',
+    mythique: '<path d="M12 2 L13.9 7.4 L19.1 4.9 L16.6 10.1 L22 12 L16.6 13.9 L19.1 19.1 L13.9 16.6 L12 22 L10.1 16.6 L4.9 19.1 L7.4 13.9 L2 12 L7.4 10.1 L4.9 4.9 L10.1 7.4 Z"/>',
     unique: '<path d="M3.5 18 L5 7.5 L9.2 11.5 L12 5 L14.8 11.5 L19 7.5 L20.5 18 Z"/>',
   };
   const PH = {   // illustration de secours si la carte n'a pas d'image
@@ -323,7 +325,7 @@
     requestAnimationFrame(step);
   }
 
-  const RCOL = { base: '#b4b2a9', commune: '#6fd08c', rare: '#5cb2ff', epique: '#b88cff', legendaire: '#ffd25a', unique: '#ff8ad8' };
+  const RCOL = { base: '#b4b2a9', commune: '#6fd08c', rare: '#5cb2ff', epique: '#b88cff', legendaire: '#ffd25a', mythique: '#ff5a4e', unique: '#ff8ad8' };
   // Dos de carte : cadre doré, ornements d'angle, motif guilloché, médaillon gravé avec Félix.
   function back(width) {
     defs();
@@ -369,7 +371,7 @@
       if (!card || el.classList.contains('flipped')) return;
       el.style.setProperty('--rc', RCOL[card.rarity] || '#fff');
       el.classList.add('flipped');
-      if (['epique', 'legendaire', 'unique'].includes(card.rarity)) setTimeout(() => el.classList.add('reveal-glow'), 380);
+      if (['epique', 'legendaire', 'mythique', 'unique'].includes(card.rarity)) setTimeout(() => el.classList.add('reveal-glow'), 380);
       setTimeout(() => tilt(el.querySelector('.tcgf-front .tcg')), 800);
     };
     if (card) el.setCard(card);

@@ -542,7 +542,7 @@ async def say_status(user_id: str, display: str):
     async with get_db_connection() as db:
         row = await (await db.execute(
             "SELECT count(*) FILTER (WHERE k.revealed) AS cards, count(DISTINCT k.card_id) FILTER (WHERE k.revealed) AS diff, "
-            "count(*) FILTER (WHERE k.revealed AND c.rarity IN ('rare','epique','legendaire','unique')) AS rares, "
+            "count(*) FILTER (WHERE k.revealed AND c.rarity IN ('rare','epique','legendaire','mythique','unique')) AS rares, "
             "count(*) FILTER (WHERE NOT k.revealed) AS hidden "
             "FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id WHERE k.owner_id = $1", (uid,))).fetchone()
         packs = (await (await db.execute("SELECT count(*) AS n FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL", (uid,))).fetchone())["n"]
@@ -621,7 +621,7 @@ async def push_reward() -> dict:
 
 # ─────────────────────────── drops & ouvertures à l'écran ───────────────────────────
 overlay = {"drop": None, "opening": None, "queue": [], "seq": 0, "show": None, "shows": []}
-SHOW_RARITIES = ("rare", "epique", "legendaire", "unique")   # cartes qu'un viewer peut montrer sur le stream
+SHOW_RARITIES = ("rare", "epique", "legendaire", "mythique", "unique")   # cartes qu'un viewer peut montrer sur le stream
 SHOW_SEC = 10          # durée à l'écran
 SHOW_COOLDOWN = 60     # une carte par minute et par viewer
 _show_last: dict = {}
@@ -770,7 +770,7 @@ async def show_on_stream(user_id: str, copy_id: int) -> dict:
     if not c or c.get("owner_id") != uid or not c.get("revealed") or c.get("status") != "published":
         raise ValueError("Cette carte n'est pas dans ta collection.")
     if c["rarity"] not in SHOW_RARITIES:
-        raise ValueError("Seules les cartes Rare, Épique, Légendaire et 1 of 1 peuvent passer à l'écran.")
+        raise ValueError("Seules les cartes Rare, Épique, Légendaire, Mythique et 1 of 1 peuvent passer à l'écran.")
     wait = SHOW_COOLDOWN - (time.time() - _show_last.get(uid, 0))
     if wait > 0:
         raise ValueError(f"Patiente encore {int(wait) + 1} s avant de montrer une autre carte.")

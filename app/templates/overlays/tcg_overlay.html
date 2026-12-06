@@ -57,7 +57,7 @@
 <div id="open"><div class="veil"></div><div class="banner"></div><div class="packz"></div><div class="hand"></div></div>
 <script src="/static/tcg/tcg-card.js"></script>
 <script>
-  const RN = { base: 'Base', commune: 'Commune', rare: 'Rare', epique: 'Épique', legendaire: 'Légendaire', unique: '1 of 1' };
+  const RN = { base: 'Base', commune: 'Commune', rare: 'Rare', epique: 'Épique', legendaire: 'Légendaire', mythique: 'Mythique', unique: '1 of 1' };
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let dropId = null, dropCard = null, openId = null;

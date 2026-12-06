@@ -122,6 +122,15 @@
 .tcg.r-legendaire .tcg-spark { opacity: calc(.3 + var(--o) * .6); background-image: radial-gradient(#ffe9a0 1.2px, transparent 1.6px), radial-gradient(#fff 1px, transparent 1.3px);
   background-size: 19px 19px, 11px 11px; background-position: 0 0, 5px 7px;
   -webkit-mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 65%); mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 65%); }
+.tcg.r-mythique { --c: #ff5a4e; --c2: #7a0f1c; --glow: #ff3c2e90; }
+.tcg.r-mythique .tcg-face { background: linear-gradient(var(--tcg-ang), #ffb36b, #ff3c2e 25%, #5a0814 50%, #ff3c2e 75%, #ffb36b); animation: tcg-spin 9s linear infinite; }
+.tcg.r-mythique .tcg-in { background: radial-gradient(120% 60% at 50% 0%, #4a0e14 0%, #0f0a0c 65%); }
+.tcg.r-mythique .tcg-holo { opacity: calc(.15 + var(--o) * .4);
+  background: linear-gradient(120deg, transparent 28%, #ffd0a055 40%, #ff7a5e88 47%, #fff8 51%, #ffaa5c66 56%, transparent 70%);
+  background-size: 260% 260%; background-position: var(--mx) var(--my); }
+.tcg.r-mythique .tcg-spark { opacity: calc(.2 + var(--o) * .45); animation: tcg-twinkle 1.8s ease-in-out infinite alternate;
+  background-image: radial-gradient(#ffb36b 1.3px, transparent 1.7px), radial-gradient(#fff 1px, transparent 1.3px); background-size: 17px 17px, 10px 10px; background-position: 0 0, 5px 6px;
+  -webkit-mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 65%); mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 65%); }
 @property --tcg-ang { syntax: '<angle>'; inherits: true; initial-value: 0deg; }
 @keyframes tcg-spin { to { --tcg-ang: 360deg; } }
 @keyframes tcg-twinkle { from { filter: brightness(.7); } to { filter: brightness(1.6); } }

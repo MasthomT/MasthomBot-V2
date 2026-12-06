@@ -20,8 +20,8 @@ TCG_CONDITIONS = {
     "tcg_copies_owned": f"SELECT cp.owner_id FROM tcg_copies cp WHERE {_SHOWN} GROUP BY cp.owner_id HAVING COUNT(*) >= $2",
     "tcg_boosters_opened": "SELECT owner_id FROM tcg_boosters WHERE opened_at IS NOT NULL GROUP BY owner_id HAVING COUNT(*) >= $2",
     "tcg_drops": f"SELECT cp.owner_id FROM tcg_copies cp WHERE {_SHOWN} AND cp.source = 'drop' GROUP BY cp.owner_id HAVING COUNT(*) >= $2",
-    "tcg_epiques": f"SELECT cp.owner_id FROM tcg_copies cp JOIN tcg_cards c ON c.id = cp.card_id WHERE {_SHOWN} AND c.rarity IN ('epique', 'legendaire', 'unique') GROUP BY cp.owner_id HAVING COUNT(*) >= $2",
-    "tcg_legendaires": f"SELECT cp.owner_id FROM tcg_copies cp JOIN tcg_cards c ON c.id = cp.card_id WHERE {_SHOWN} AND c.rarity IN ('legendaire', 'unique') GROUP BY cp.owner_id HAVING COUNT(*) >= $2",
+    "tcg_epiques": f"SELECT cp.owner_id FROM tcg_copies cp JOIN tcg_cards c ON c.id = cp.card_id WHERE {_SHOWN} AND c.rarity IN ('epique', 'legendaire', 'mythique', 'unique') GROUP BY cp.owner_id HAVING COUNT(*) >= $2",
+    "tcg_legendaires": f"SELECT cp.owner_id FROM tcg_copies cp JOIN tcg_cards c ON c.id = cp.card_id WHERE {_SHOWN} AND c.rarity IN ('legendaire', 'mythique', 'unique') GROUP BY cp.owner_id HAVING COUNT(*) >= $2",
     "tcg_uniques": f"SELECT cp.owner_id FROM tcg_copies cp JOIN tcg_cards c ON c.id = cp.card_id WHERE {_SHOWN} AND c.rarity = 'unique' GROUP BY cp.owner_id HAVING COUNT(*) >= $2",
 }
 

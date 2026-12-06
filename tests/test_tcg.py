@@ -7,7 +7,7 @@ def test_rarity_by_rank():
     r = T.rank_rarities(scores)
     assert r["99"] == "legendaire" and r["98"] == "epique"
     counts = {k: list(r.values()).count(k) for k in T.RARITY_KEYS}
-    assert counts == {"base": 55, "commune": 30, "rare": 10, "epique": 4, "legendaire": 1, "unique": 0}
+    assert counts == {"base": 55, "commune": 30, "rare": 10, "epique": 4, "legendaire": 1, "mythique": 0, "unique": 0}
 
 
 def test_small_pool_has_no_forced_legendary():
@@ -25,7 +25,7 @@ def test_power_bounds_and_rarity_bonus():
 
 
 def test_copies_match_spec():
-    assert T.COPIES == {"base": 1000, "commune": 500, "rare": 100, "epique": 50, "legendaire": 10, "unique": 1}
+    assert T.COPIES == {"base": 1000, "commune": 500, "rare": 100, "epique": 50, "legendaire": 10, "mythique": 5, "unique": 1}
     assert round(sum(r[3] for r in T.RARITIES), 1) == 100.0
 
 
@@ -49,7 +49,7 @@ def test_rarity_chances_follow_spec():
     rng = random.Random(7)
     n = 200_000
     draws = [B.pick_rarity("base", rng) for _ in range(n)]
-    assert abs(draws.count("base") / n - .566) < .01 and abs(draws.count("rare") / n - .10) < .01
+    assert abs(draws.count("base") / n - .564) < .01 and abs(draws.count("rare") / n - .10) < .01
 
 
 def test_exhausted_cards_leave_the_draw():
@@ -127,3 +127,9 @@ def test_clip_rarities_from_mean():
 def test_category_rarity_hours():
     from app.services.tcg_service import category_rarity
     assert [category_rarity(h) for h in (1, 20, 60, 150, 400)] == ["commune", "rare", "epique", "legendaire", "legendaire"]
+
+
+def test_crown_top_legendary_becomes_mythic():
+    r = T.crown({"a": "legendaire", "b": "legendaire", "c": "epique"}, {"a": 50, "b": 90, "c": 10})
+    assert r == {"a": "legendaire", "b": "mythique", "c": "epique"}
+    assert T.crown({"a": "epique"}, {"a": 5}) == {"a": "epique"}          # pas de légendaire : rien ne change

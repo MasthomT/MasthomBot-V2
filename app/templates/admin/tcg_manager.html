@@ -231,7 +231,7 @@
         const tile = (label, val, cls) => '<div class="panel rounded-xl p-3"><div class="lbl">' + label + '</div><div class="text-2xl font-black ' + (cls || 'text-white') + '">' + val + '</div></div>';
         $('stats').innerHTML = tile('Cartes', by(() => true)) + tile('Publiées', by(r => r.status === 'published'), 'text-emerald-300')
             + tile('Brouillons', by(r => r.status === 'draft')) + tile('Propositions', by(r => r.status === 'proposed'), 'text-amber-300')
-            + tile('Exemplaires donnés', o.copies, 'text-indigo-300') + tile('Légendaires + 1 of 1', by(r => ['legendaire', 'unique'].includes(r.rarity)), 'text-yellow-300');
+            + tile('Exemplaires donnés', o.copies, 'text-indigo-300') + tile('Légendaires et mieux', by(r => ['legendaire', 'mythique', 'unique'].includes(r.rarity)), 'text-yellow-300');
         const s = o.sync;
         $('syncInfo').textContent = s.running ? '⏳ ' + s.step : s.error ? '⚠️ ' + s.error : s.last ? 'Dernière synchro : ' + new Date(s.last).toLocaleString('fr-FR') : '';
         $('propN').textContent = by(r => r.status === 'proposed') || '';
