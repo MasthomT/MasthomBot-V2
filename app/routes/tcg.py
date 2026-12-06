@@ -43,7 +43,8 @@ async def api_cards():
 @public_router.get("/api/tcg/collection")
 async def api_collection(identity: ViewerIdentity = Depends(require_viewer)):
     copies = await T.list_copies(owner_id=identity.user_id)
-    return {"copies": [_public(c, ("serial", "owner", "obtained_at")) for c in copies if c.get("status") == "published"]}
+    return {"copies": [_public(c, ("copy_id", "serial", "owner", "obtained_at")) for c in copies
+                       if c.get("status") == "published" and c.get("revealed") is not False]}   # cartes de raid : visibles une fois retournées
 
 
 # ─────────────── admin ───────────────
@@ -178,7 +179,7 @@ from app.services import tcg_boosters as B  # noqa: E402
 @public_router.get("/api/tcg/me")
 async def api_me(identity: ViewerIdentity = Depends(require_viewer)):
     return {"boosters": await B.list_boosters(identity.user_id), "hidden": await B.hidden_cards(identity.user_id),
-            "kinds": {k: v["name"] for k, v in B.KINDS.items()}}
+            "kinds": {k: v["name"] for k, v in B.KINDS.items()}, "live": await B._is_live(), "show_rarities": list(B.SHOW_RARITIES)}
 
 
 @public_router.post("/api/tcg/boosters/{booster_id}/open")
@@ -187,13 +188,22 @@ async def api_open(booster_id: int, identity: ViewerIdentity = Depends(require_v
         res = await B.open_booster(identity.user_id, booster_id)
     except ValueError as e:
         _err(e)
-    return {**res, "cards": [_public(c, ("serial", "owner")) for c in res["cards"]]}
+    return {**res, "cards": [_public(c, ("copy_id", "serial", "owner")) for c in res["cards"]]}
 
 
 @public_router.post("/api/tcg/hidden/{copy_id}/reveal")
 async def api_reveal(copy_id: int, identity: ViewerIdentity = Depends(require_viewer)):
     try:
-        return {"card": _public(await B.reveal(identity.user_id, copy_id), ("serial", "owner"))}
+        return {"card": _public(await B.reveal(identity.user_id, copy_id), ("copy_id", "serial", "owner"))}
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.post("/api/tcg/show/{copy_id}")
+async def api_show(copy_id: int, identity: ViewerIdentity = Depends(require_viewer)):
+    """Montrer une de ses cartes (Rare ou plus) sur le stream."""
+    try:
+        return await B.show_on_stream(identity.user_id, copy_id)
     except ValueError as e:
         _err(e)
 

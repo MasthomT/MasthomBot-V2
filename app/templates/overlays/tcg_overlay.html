@@ -28,10 +28,18 @@
   #open .hand { display: flex; gap: 22px; }
   #open .hand .tcgf { animation: deal .6s cubic-bezier(.2,.9,.3,1.2) backwards; }
   @keyframes deal { from { transform: translateY(300px) scale(.3); opacity: 0; } }
+  /* carte montrée par un viewer, à gauche de l'écran */
+  #show { position: absolute; left: 60px; top: 140px; width: 360px; display: flex; flex-direction: column; align-items: center; gap: 22px;
+          transform: translateX(-140%) rotate(-8deg); transition: transform .9s cubic-bezier(.2,.9,.3,1.15); }
+  #show.on { transform: none; }
+  #show .halo { position: absolute; inset: -90px; border-radius: 50%; background: radial-gradient(circle, var(--rc) 0%, transparent 62%); opacity: .5; animation: pulse 1.8s ease-in-out infinite alternate; z-index: -1; }
+  #show .banner { font-size: 26px; white-space: nowrap; min-width: 360px; box-sizing: border-box; }
+  #show .slot { animation: float 3.4s ease-in-out infinite alternate; }
 </style>
 </head>
 <body>
 <div id="drop"><div class="halo"></div><div class="slot"></div><div class="banner"></div></div>
+<div id="show"><div class="halo"></div><div class="banner"></div><div class="slot"></div></div>
 <div id="open"><div class="veil"></div><div class="banner"></div><div class="packz"></div><div class="hand"></div></div>
 <script src="/static/tcg/tcg-card.js"></script>
 <script>
@@ -75,10 +83,34 @@
     }, 4300);
   }
 
+
+  // ── carte montrée par un viewer depuis fel-x.icu ──
+  let showId = null, showAnim = null;
+  function showCard(sh) {
+    const box = $('#show');
+    if (!sh) { box.classList.remove('on'); showId = null; return; }
+    if (sh.id === showId) return;
+    showId = sh.id;
+    const c = sh.card, rc = TCG.RCOL[c.rarity] || '#fff';
+    box.style.setProperty('--rc', rc);
+    box.querySelector('.banner').innerHTML = '<b>' + esc(sh.owner) + '</b> montre sa carte<small>' + RN[c.rarity] + ' · n° ' + c.serial + ' / ' + c.copies + '</small>';
+    const slot = box.querySelector('.slot'); slot.innerHTML = '';
+    const el = TCG.render(c, { width: 360, tilt: false }); slot.appendChild(el);
+    // reflets holo qui bougent tout seuls (pas de souris à l'écran)
+    cancelAnimationFrame(showAnim); const t0 = performance.now();
+    const loop = (t) => {
+      const a = (t - t0) / 1000, px = .5 + Math.sin(a * 1.3) * .45, py = .5 + Math.cos(a * .9) * .4;
+      el.style.setProperty('--mx', px * 100 + '%'); el.style.setProperty('--my', py * 100 + '%'); el.style.setProperty('--o', .8);
+      el.style.transform = 'perspective(900px) rotateY(' + ((px - .5) * 22) + 'deg) rotateX(' + ((.5 - py) * 16) + 'deg)';
+      if (showId === sh.id) showAnim = requestAnimationFrame(loop);
+    };
+    showAnim = requestAnimationFrame(loop);
+    requestAnimationFrame(() => box.classList.add('on'));
+  }
   async function poll() {
     try {
       const s = await fetch('/api/tcg/overlay?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json());
-      showDrop(s.drop); showOpening(s.opening);
+      showDrop(s.drop); showOpening(s.opening); showCard(s.show);
     } catch (e) {}
   }
   poll(); setInterval(poll, 1000);

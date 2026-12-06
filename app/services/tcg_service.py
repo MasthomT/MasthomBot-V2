@@ -727,7 +727,7 @@ async def give_copy(card_id: int, username: str, source: str = "admin") -> dict:
 
 async def list_copies(card_id: int | None = None, owner_id: str | None = None) -> list:
     await ensure_tables()
-    sql = "SELECT k.id AS copy_id, k.serial, k.owner_id, k.owner_name AS owner, k.source, k.obtained_at, c.* FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id"
+    sql = "SELECT k.id AS copy_id, k.serial, k.owner_id, k.owner_name AS owner, k.source, k.obtained_at, k.revealed, c.* FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id"
     if card_id is not None:
         sql, vals = sql + " WHERE k.card_id = $1 ORDER BY k.serial", (card_id,)
     elif owner_id is not None:

@@ -199,7 +199,7 @@ async def copies_by_id(copy_ids: list) -> list:
     if not copy_ids:
         return []
     async with get_db_connection() as db:
-        cur = await db.execute("SELECT k.id AS copy_id, k.serial, k.owner_name AS owner, k.revealed, k.obtained_at, c.* "
+        cur = await db.execute("SELECT k.id AS copy_id, k.serial, k.owner_id, k.owner_name AS owner, k.revealed, k.obtained_at, c.* "
                                "FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id WHERE k.id = ANY($1::int[])", (list(copy_ids),))
         rows = {r["copy_id"]: T.row_to_card(r) for r in await cur.fetchall()}
     return [rows[i] for i in copy_ids if i in rows]
@@ -417,7 +417,11 @@ async def push_reward() -> dict:
 
 
 # ─────────────────────────── drops & ouvertures à l'écran ───────────────────────────
-overlay = {"drop": None, "opening": None, "queue": [], "seq": 0}
+overlay = {"drop": None, "opening": None, "queue": [], "seq": 0, "show": None, "shows": []}
+SHOW_RARITIES = ("rare", "epique", "legendaire", "unique")   # cartes qu'un viewer peut montrer sur le stream
+SHOW_SEC = 10          # durée à l'écran
+SHOW_COOLDOWN = 60     # une carte par minute et par viewer
+_show_last: dict = {}
 
 
 async def _is_live() -> bool:
@@ -477,6 +481,32 @@ async def open_on_stream(user_id: str, display: str):
     overlay["queue"].append({"id": overlay["seq"], **res})
 
 
+async def show_on_stream(user_id: str, copy_id: int) -> dict:
+    """Un viewer montre une de ses cartes (Rare ou plus) à l'écran pendant le live."""
+    uid = str(user_id)
+    if not await _is_live():
+        raise ValueError("Pas de live en ce moment : tu pourras la montrer pendant le prochain stream !")
+    cards = await copies_by_id([int(copy_id)])
+    c = cards[0] if cards else None
+    if not c or c.get("owner_id") != uid or not c.get("revealed") or c.get("status") != "published":
+        raise ValueError("Cette carte n'est pas dans ta collection.")
+    if c["rarity"] not in SHOW_RARITIES:
+        raise ValueError("Seules les cartes Rare, Épique, Légendaire et 1 of 1 peuvent passer à l'écran.")
+    wait = SHOW_COOLDOWN - (time.time() - _show_last.get(uid, 0))
+    if wait > 0:
+        raise ValueError(f"Patiente encore {int(wait) + 1} s avant de montrer une autre carte.")
+    if any(x["copy_id"] == c["copy_id"] for x in overlay["shows"]) or (overlay["show"] and overlay["show"]["card"]["copy_id"] == c["copy_id"]):
+        raise ValueError("Cette carte est déjà dans la file d'attente.")
+    if len(overlay["shows"]) >= 6:
+        raise ValueError("Il y a déjà plein de cartes en attente, réessaie dans une minute !")
+    _show_last[uid] = time.time()
+    overlay["seq"] += 1
+    overlay["shows"].append({"id": overlay["seq"], "owner": c["owner"], "card": c, "copy_id": c["copy_id"]})
+    rname = T.RARITIES[T.RARITY_KEYS.index(c["rarity"])][1]
+    await _say(f"✨ {c['owner']} montre sa carte {rname} « {c['title']} » à l'écran !")
+    return {"position": len(overlay["shows"]) + (1 if overlay["opening"] or overlay["show"] else 0)}
+
+
 def overlay_state() -> dict:
     now = time.time()
     d = overlay["drop"]
@@ -488,11 +518,17 @@ def overlay_state() -> dict:
         overlay["opening"] = op = {**nxt, "until": now + 18}   # déchirure (~4 s) + 5 cartes retournées + temps pour les voir
     elif op and now > op["until"]:
         overlay["opening"] = op = None
+    sh = overlay["show"]
+    if sh and now > sh["until"]:
+        overlay["show"] = sh = None
+    if not sh and not op and overlay["shows"]:   # une carte montrée attend la fin d'une ouverture de booster
+        overlay["show"] = sh = {**overlay["shows"].pop(0), "until": now + SHOW_SEC}
     drop = None
     if d:   # la carte reste face cachée à l'écran tant qu'elle n'est pas gagnée (seule sa rareté se voit)
         drop = {"id": d["id"], "rarity": d["card"]["rarity"], "left": max(0, round(d["until"] - now)), "winner": d["winner"], "command": d.get("command", "DropTCG"),
                 "card": d["card"] if d["winner"] else None}
-    return {"drop": drop, "opening": op and {k: op[k] for k in ("id", "booster", "owner", "cards")}}
+    return {"drop": drop, "opening": op and {k: op[k] for k in ("id", "booster", "owner", "cards")},
+            "show": sh and {"id": sh["id"], "owner": sh["owner"], "card": sh["card"], "left": max(0, round(sh["until"] - now))}}
 
 
 async def drop_routine():
