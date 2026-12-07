@@ -171,7 +171,7 @@
                         <div class="w-10 h-10 bg-rose-500/10 rounded-xl flex items-center justify-center border border-rose-500/20">
                             <i class="fas fa-heart-broken text-rose-400 text-lg"></i>
                         </div>
-                        <h2 class="text-lg font-black text-white">Les Traîtres</h2>
+                        <h2 class="text-lg font-black text-white">Les Traîtres <span id="nb-traitres" class="text-xs font-bold text-slate-500">· {{ recent_unfollows|length }} au total</span></h2>
                     </div>
                     <button id="btn-refresh-unfollows" onclick="rafraichirTraitres()" title="Actualiser en temps réel"
                         class="w-8 h-8 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 hover:bg-rose-500/20 hover:border-rose-500/40 transition-all">
@@ -329,6 +329,7 @@
                 const data = await resp.json();
 
                 if (data.error) throw new Error(data.error);
+                const nb = document.getElementById('nb-traitres'); if (nb) nb.textContent = '· ' + data.length + ' au total';
 
                 if (data.length === 0) {
                     liste.innerHTML = `

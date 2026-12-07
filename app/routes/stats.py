@@ -193,10 +193,10 @@ async def admin_stats_page(request: Request):
                     "timestamp": format_date(d.get("timestamp") or v[4])
                 })
 
-            # 4. RÉCUPÉRATION DES DERNIERS UNFOLLOWS
+            # 4. TOUS LES UNFOLLOWS (on n'en supprime jamais, on les affiche tous)
             cursor = await conn.execute("""
                 SELECT id, username, timestamp FROM unfollows 
-                ORDER BY id DESC LIMIT 20
+                ORDER BY id DESC
             """)
             raw_unfollows = await cursor.fetchall()
             
@@ -291,11 +291,11 @@ async def admin_stats_page(request: Request):
 
 @router.get("/api/stats/unfollows")
 async def api_unfollows():
-    """Retourne les derniers unfollows en JSON pour le rafraîchissement temps réel."""
+    """Retourne TOUS les unfollows (du plus récent au plus ancien) pour le rafraîchissement temps réel."""
     try:
         async with get_db_connection() as conn:
             cursor = await conn.execute(
-                "SELECT username, timestamp FROM unfollows ORDER BY id DESC LIMIT 20"
+                "SELECT username, timestamp FROM unfollows ORDER BY id DESC"
             )
             rows = await cursor.fetchall()
             return JSONResponse([
