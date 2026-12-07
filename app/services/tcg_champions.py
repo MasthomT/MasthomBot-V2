@@ -1,8 +1,8 @@
 """TCG Fel-X — cartes Champion.
 
-Une carte par jeu du bot (First, Deuz, Troiz, La Bombe…). Il n'en existe qu'un exemplaire, qui appartient au
-meilleur viewer du jeu. Quand quelqu'un passe devant (strictement), l'exemplaire change de propriétaire et la carte
-prend le portrait du nouveau champion. Ces cartes ne sortent jamais des boosters ni des drops.
+Une carte Mythique par jeu du bot (First, Deuz, Troiz, La Bombe…), qui sort des boosters comme les autres.
+Sa face montre toujours le champion du moment : quand quelqu'un passe devant (strictement), toutes les cartes
+de ce jeu prennent le portrait et le nom du nouveau champion.
 """
 import asyncio
 import json
@@ -21,9 +21,8 @@ GAMES = [
     ("troiz_count", "Champion du Troiz", "troiz", "troiz"),
     ("bombs_won", "Champion de la Bombe", "bombe désamorcée", "bombes désamorcées"),
     ("words_guessed", "Champion du Mot secret", "mot trouvé", "mots trouvés"),
-    ("games_rank_s_count", "Champion des Jeux", "rang S", "rangs S"),
 ]
-RARITY = "unique"          # un seul exemplaire
+RARITY = "mythique"
 REFRESH_SEC = 300
 _lock = asyncio.Lock()
 
@@ -59,18 +58,14 @@ async def _portrait(db, twitch_id: str) -> str:
 
 
 async def refresh() -> list:
-    """Met les cartes Champion à jour. Renvoie les changements de champion [(titre, ancien, nouveau)]."""
+    """Met les cartes Champion à jour (face = champion du moment). Renvoie les changements [(titre, ancien, nouveau)]."""
     await T.ensure_tables()
     changes = []
     async with _lock:
         async with get_db_connection() as db:
             for col, title, one, many in GAMES:
-                card = await (await db.execute("SELECT id FROM tcg_cards WHERE type = 'champion' AND ref = $1", (col,))).fetchone()
-                copy = None
-                if card:
-                    copy = await (await db.execute("SELECT id, owner_id, owner_name FROM tcg_copies WHERE card_id = $1 ORDER BY serial LIMIT 1",
-                                                   (card["id"],))).fetchone()
-                champ, second = pick_leader(await _leaders(db, col), copy["owner_id"] if copy else None)
+                card = await (await db.execute("SELECT id, holder_id, subtitle FROM tcg_cards WHERE type = 'champion' AND ref = $1", (col,))).fetchone()
+                champ, second = pick_leader(await _leaders(db, col), card["holder_id"] if card else None)
                 if not champ:
                     continue
                 cid, name, n = champ
@@ -83,23 +78,16 @@ async def refresh() -> list:
                 atk = min(999, 600 + n * 3)
                 vals = (title, name, img, "", json.dumps(info, ensure_ascii=False), flavor, atk, min(999, 550 + n * 2), float(n))
                 if not card:
-                    cur = await db.execute(
+                    await db.execute(
                         "INSERT INTO tcg_cards (type, ref, title, subtitle, image, avatar, info, flavor, attack, defense, score, rarity, rarity_locked, "
-                        "edited, status, published_at) VALUES ('champion', $10, $1, $2, $3, $4, $5, $6, $7, $8, $9, $11, TRUE, TRUE, 'published', now()) "
-                        "RETURNING id", vals + (col, RARITY))
-                    card_id = (await cur.fetchone())["id"]
-                else:
-                    card_id = card["id"]
-                    await db.execute("UPDATE tcg_cards SET title = $1, subtitle = $2, image = $3, avatar = $4, info = $5, flavor = $6, attack = $7, defense = $8, "
-                                     "score = $9 WHERE id = $10", vals + (card_id,))
-                if not copy:
-                    await db.execute("INSERT INTO tcg_copies (card_id, serial, owner_id, owner_name, source, revealed) VALUES ($1, 1, $2, $3, 'champion', TRUE)",
-                                     (card_id, cid, name))
+                        "edited, status, published_at, holder_id) VALUES ('champion', $10, $1, $2, $3, $4, $5, $6, $7, $8, $9, $11, TRUE, TRUE, 'published', now(), $12)",
+                        vals + (col, RARITY, cid))
                     changes.append((title, None, name))
-                elif copy["owner_id"] != cid:
-                    await db.execute("UPDATE tcg_copies SET owner_id = $1, owner_name = $2, obtained_at = now(), source = 'champion', foil = FALSE "
-                                     "WHERE id = $3", (cid, name, copy["id"]))
-                    changes.append((title, copy["owner_name"], name))
+                else:
+                    await db.execute("UPDATE tcg_cards SET title = $1, subtitle = $2, image = $3, avatar = $4, info = $5, flavor = $6, attack = $7, defense = $8, "
+                                     "score = $9, holder_id = $11 WHERE id = $10", vals + (card["id"], cid))
+                    if card["holder_id"] and card["holder_id"] != cid:
+                        changes.append((title, card["subtitle"], name))
     for title, old, new in changes:
         logger.info(f"👑 [TCG] {title} : {old or '—'} → {new}")
     return changes
@@ -109,7 +97,7 @@ async def announce(changes: list):
     from app.services.tcg_boosters import _say
     for title, old, new in changes:
         if old:
-            await _say(f"👑 @{new} passe devant {old} et devient {title} ! La carte Champion change de main ➜ fel-x.icu/cartes")
+            await _say(f"👑 @{new} passe devant {old} et devient {title} ! Les cartes Champion prennent son portrait ➜ fel-x.icu/cartes")
 
 
 async def champion_routine():

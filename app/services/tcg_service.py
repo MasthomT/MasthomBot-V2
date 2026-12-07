@@ -101,6 +101,8 @@ async def ensure_tables():
         await db.execute("ALTER TABLE tcg_cards ADD COLUMN IF NOT EXISTS media TEXT NOT NULL DEFAULT ''")
         # version d'une carte (« fullart » : l'illustration remplit toute la carte) — une carte à part, plus rare
         await db.execute("ALTER TABLE tcg_cards ADD COLUMN IF NOT EXISTS variant TEXT NOT NULL DEFAULT ''")
+        # carte Champion : le viewer dont elle montre le portrait (champion du moment)
+        await db.execute("ALTER TABLE tcg_cards ADD COLUMN IF NOT EXISTS holder_id TEXT")
         # combien de fois chaque emote de la chaîne passe dans le t'chat (compté depuis l'arrivée des cartes Emote)
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_emote_uses (emote_id TEXT PRIMARY KEY, uses INTEGER NOT NULL DEFAULT 0, "
                          "updated_at TIMESTAMPTZ NOT NULL DEFAULT now())")
@@ -250,10 +252,10 @@ async def _command_rows() -> list:
     return out
 
 
-# Classeur : une série par type (les Streamers partenaires à part de Masthou, les Full Art ensemble). Pas les Champions.
+# Classeur : une série par type (les Streamers partenaires à part de Masthou, les Full Art ensemble).
 SERIES = {"viewer": "Viewers", "moderateur": "Modérateurs", "clip": "Clips", "clipper": "Clippers", "categorie": "Catégories",
           "streamer": "Masthou", "partenaire": "Streamers partenaires", "emote": "Emotes", "commande": "Commandes",
-          "record": "Records", "felix": "Félix", "moment": "Moments", "fullart": "Full Art"}
+          "record": "Records", "felix": "Félix", "champion": "Champions", "moment": "Moments", "fullart": "Full Art"}
 SERIES_SQL = ("(CASE WHEN c.variant = 'fullart' THEN 'fullart' WHEN c.type = 'streamer' AND c.ref LIKE 'partner-%' THEN 'partenaire' "
               "ELSE c.type END)")
 
@@ -675,8 +677,7 @@ async def _viewer_cards(session, bid: str) -> list:
             image=u.get("profile_image_url", ""),
             info=[["Follow", duration_label(v["_fdays"]) if v["_fdate"] else "—"], ["Sub", f"{subm} mois" if subm else "non"]],
             flavor=(f"Follow depuis le {fr_date(v['_fdate'])}." if v["_fdate"] else (f"Compte créé le {acc}." if acc else ""))
-                   + f"\n{fmt_int(hours)} h de présence, {fmt_int(v['messages'] or 0)} messages."
-                   + (f"\nVu pour la dernière fois le {fr_date(v['_seen'])}." if v["_seen"] else ""),
+                   + f"\n{fmt_int(hours)} h de présence, {fmt_int(v['messages'] or 0)} messages.",
             rarity=rar[k], score=round(scores[k], 1), attack=power(pp[k], rar[k], k + "a"), defense=power(pl[k], rar[k], k + "d")))
     return cards
 

@@ -187,7 +187,7 @@ def booster_slots(kind: str) -> list:
 async def _pool(db) -> dict:
     """Cartes publiées ayant encore des exemplaires libres, par rareté : {rareté: [[id, libres, type, poids]]}."""
     cur = await db.execute("SELECT c.id, c.rarity, c.type, c.ref, (SELECT count(*) FROM tcg_copies k WHERE k.card_id = c.id) AS minted "
-                           "FROM tcg_cards c WHERE c.status = 'published' AND c.type <> 'champion'")      # Champion : jamais tirée
+                           "FROM tcg_cards c WHERE c.status = 'published'")
     pool = {r: [] for r in ORDER}
     for row in await cur.fetchall():
         free = T.COPIES.get(row["rarity"], 0) - row["minted"]
@@ -347,11 +347,11 @@ async def reveal(owner_id: str, copy_id: int) -> dict:
 async def _series_counts(db, owner_id: str | None = None):
     """Total de cartes publiées par série, et (si owner_id) les cartes de chaque série que le viewer possède."""
     totals = {r["s"]: r["n"] for r in await (await db.execute(
-        f"SELECT {T.SERIES_SQL} AS s, count(*) AS n FROM tcg_cards c WHERE c.status = 'published' AND c.type <> 'champion' GROUP BY 1")).fetchall()}
+        f"SELECT {T.SERIES_SQL} AS s, count(*) AS n FROM tcg_cards c WHERE c.status = 'published' GROUP BY 1")).fetchall()}
     owned = {}
     if owner_id:
         cur = await db.execute(f"SELECT DISTINCT {T.SERIES_SQL} AS s, c.id FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
-                               "WHERE k.owner_id = $1 AND k.revealed IS NOT FALSE AND c.status = 'published' AND c.type <> 'champion'", (str(owner_id),))
+                               "WHERE k.owner_id = $1 AND k.revealed IS NOT FALSE AND c.status = 'published'", (str(owner_id),))
         for r in await cur.fetchall():
             owned.setdefault(r["s"], []).append(r["id"])
     return totals, owned
