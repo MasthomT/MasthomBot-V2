@@ -136,6 +136,14 @@
                     <div><label class="lbl">Éclats des viewers (modifiable)</label><div id="shardList" class="text-xs max-h-60 overflow-y-auto"></div></div>
                 </div>
                 <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white"><i class="fas fa-wand-magic-sparkles text-pink-300 mr-1"></i>Cartes brillantes</h3>
+                    <p class="text-[11px] text-slate-500">À chaque carte tirée (booster, drop, raid), une chance qu'elle sorte en version brillante : film arc-en-ciel et badge ✦. Jamais pour la 1 of 1. Le recyclage automatique « tout recycler » ne touche jamais aux brillantes. 0 = désactivé.</p>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div><label class="lbl">Chance d'une brillante (%)</label><input type="number" min="0" max="100" step="0.1" class="inp" data-c="foil.chance"></div>
+                        <div><label class="lbl">Éclats ×N quand on recycle une brillante</label><input type="number" min="1" max="20" class="inp" data-c="foil.mult"></div>
+                    </div>
+                </div>
+                <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-people-arrows text-emerald-300 mr-1"></i>Raids</h3>
                     <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="raid.enabled"> Cartes pour les raids</label>
                     <label class="flex items-center gap-2 text-sm"><input type="checkbox" data-c="raid.raider_card_per_viewer"> Le streamer qui raide gagne 1 carte par viewer amené (en boosters de 5 + le reste en cartes à découvrir)</label>
@@ -340,10 +348,13 @@
     }
     async function loadCopies() {
         const list = (await api('/admin/api/tcg/cards/' + cur.id + '/copies')).copies;
-        $('copies').innerHTML = list.length ? '<table class="w-full"><tr class="text-slate-500 text-xs"><td>N°</td><td>Viewer</td><td>Source</td><td>Date</td><td></td></tr>'
-            + list.map(k => '<tr class="border-t border-slate-800"><td class="py-1 font-mono">#' + k.serial + '</td><td>' + esc(k.owner) + '</td><td class="text-slate-400">' + esc(k.source) + '</td><td class="text-slate-400">'
+        $('copies').innerHTML = list.length ? '<table class="w-full"><tr class="text-slate-500 text-xs"><td>N° · ✦</td><td>Viewer</td><td>Source</td><td>Date</td><td></td></tr>'
+            + list.map(k => '<tr class="border-t border-slate-800"><td class="py-1 font-mono">#' + k.serial + ' <button class="' + (k.foil ? 'text-pink-300' : 'text-slate-600 hover:text-slate-400') + '" data-foil="' + k.copy_id + '" data-on="' + (k.foil ? 1 : 0) + '" title="' + (k.foil ? 'Brillante (cliquer pour retirer)' : 'Rendre brillante') + '">✦</button></td><td>' + esc(k.owner) + '</td><td class="text-slate-400">' + esc(k.source) + '</td><td class="text-slate-400">'
             + new Date(k.obtained_at).toLocaleDateString('fr-FR') + '</td><td class="text-right"><button class="text-red-400 hover:text-red-300" data-rm="' + k.copy_id + '" title="Reprendre cet exemplaire"><i class="fas fa-xmark"></i></button></td></tr>').join('') + '</table>'
             : '<p class="text-slate-500">Aucun exemplaire distribué. ' + (cur.status !== 'published' ? 'Publie la carte pour pouvoir en donner.' : '') + '</p>';
+        $('copies').querySelectorAll('[data-foil]').forEach(b => b.onclick = async () => {
+            await send('PUT', '/admin/api/tcg/copies/' + b.dataset.foil + '/foil', { foil: b.dataset.on !== '1' }); loadCopies();
+        });
         $('copies').querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
             if (!confirm('Reprendre cet exemplaire au viewer ?')) return;
             await api('/admin/api/tcg/copies/' + b.dataset.rm, { method: 'DELETE' }); loadCopies(); loadCards();

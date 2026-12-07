@@ -43,7 +43,7 @@ async def api_cards():
 @public_router.get("/api/tcg/collection")
 async def api_collection(identity: ViewerIdentity = Depends(require_viewer)):
     copies = await T.list_copies(owner_id=identity.user_id)
-    return {"copies": [_public(c, ("copy_id", "serial", "owner", "obtained_at")) for c in copies
+    return {"copies": [_public(c, ("copy_id", "serial", "owner", "obtained_at", "foil")) for c in copies
                        if c.get("status") == "published" and c.get("revealed") is not False]}   # cartes de raid : visibles une fois retournées
 
 
@@ -148,12 +148,22 @@ async def admin_give(card_id: int, payload: GivePayload):
 
 @admin_router.get("/admin/api/tcg/cards/{card_id}/copies")
 async def admin_card_copies(card_id: int):
-    return {"copies": [{k: c[k] for k in ("copy_id", "serial", "owner", "owner_id", "source", "obtained_at")} for c in await T.list_copies(card_id=card_id)]}
+    return {"copies": [{k: c[k] for k in ("copy_id", "serial", "owner", "owner_id", "source", "obtained_at", "foil")} for c in await T.list_copies(card_id=card_id)]}
 
 
 @admin_router.delete("/admin/api/tcg/copies/{copy_id}")
 async def admin_remove_copy(copy_id: int):
     await T.remove_copy(copy_id)
+    return {"status": "ok"}
+
+
+class FoilPayload(BaseModel):
+    foil: bool
+
+
+@admin_router.put("/admin/api/tcg/copies/{copy_id}/foil")
+async def admin_copy_foil(copy_id: int, body: FoilPayload):
+    await T.set_copy_foil(copy_id, body.foil)
     return {"status": "ok"}
 
 
@@ -178,10 +188,11 @@ from app.services import tcg_boosters as B  # noqa: E402
 
 @public_router.get("/api/tcg/me")
 async def api_me(identity: ViewerIdentity = Depends(require_viewer)):
-    rc = (await B.get_config())["recycle"]
+    full = await B.get_config()
+    rc = full["recycle"]
     return {"boosters": await B.list_boosters(identity.user_id), "hidden": await B.hidden_cards(identity.user_id),
             "kinds": {k: v["name"] for k, v in B.KINDS.items()}, "live": await B._is_live(), "show_rarities": list(B.SHOW_RARITIES),
-            "recycle": {"enabled": rc["enabled"], "values": rc["shards"], "shards": await B.get_shards(identity.user_id),
+            "recycle": {"enabled": rc["enabled"], "values": rc["shards"], "shards": await B.get_shards(identity.user_id), "foil_mult": full["foil"]["mult"],
                         "shop": [{"cost": a, "kind": b, "name": B.KINDS[b]["name"]} for a, b in rc["shop"]]}}
 
 
@@ -216,13 +227,13 @@ async def api_open(booster_id: int, identity: ViewerIdentity = Depends(require_v
         res = await B.open_booster(identity.user_id, booster_id)
     except ValueError as e:
         _err(e)
-    return {**res, "cards": [_public(c, ("copy_id", "serial", "owner")) for c in res["cards"]]}
+    return {**res, "cards": [_public(c, ("copy_id", "serial", "owner", "foil")) for c in res["cards"]]}
 
 
 @public_router.post("/api/tcg/hidden/{copy_id}/reveal")
 async def api_reveal(copy_id: int, identity: ViewerIdentity = Depends(require_viewer)):
     try:
-        return {"card": _public(await B.reveal(identity.user_id, copy_id), ("copy_id", "serial", "owner"))}
+        return {"card": _public(await B.reveal(identity.user_id, copy_id), ("copy_id", "serial", "owner", "foil"))}
     except ValueError as e:
         _err(e)
 

@@ -877,7 +877,7 @@ async def give_copy(card_id: int, username: str, source: str = "admin") -> dict:
 
 async def list_copies(card_id: int | None = None, owner_id: str | None = None) -> list:
     await ensure_tables()
-    sql = "SELECT k.id AS copy_id, k.serial, k.owner_id, k.owner_name AS owner, k.source, k.obtained_at, k.revealed, c.* FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id"
+    sql = "SELECT k.id AS copy_id, k.serial, k.owner_id, k.owner_name AS owner, k.source, k.obtained_at, k.revealed, k.foil, c.* FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id"
     if card_id is not None:
         sql, vals = sql + " WHERE k.card_id = $1 ORDER BY k.serial", (card_id,)
     elif owner_id is not None:
@@ -892,6 +892,11 @@ async def list_copies(card_id: int | None = None, owner_id: str | None = None) -
 async def remove_copy(copy_id: int):
     async with get_db_connection() as db:
         await db.execute("DELETE FROM tcg_copies WHERE id = $1", (copy_id,))
+
+
+async def set_copy_foil(copy_id: int, foil: bool):
+    async with get_db_connection() as db:
+        await db.execute("UPDATE tcg_copies SET foil = $1 WHERE id = $2", (foil, copy_id))
 
 
 async def overview() -> dict:

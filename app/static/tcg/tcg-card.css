@@ -144,9 +144,27 @@
 .tcg-sig { position: absolute; right: 9%; top: 47%; font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 1.9em; color: #fff; transform: rotate(-10deg);
            text-shadow: 0 0 .3em #ff7ad9, 0 0 .08em #fff; pointer-events: none; }
 
+/* ── exemplaire brillant (foil) : film arc-en-ciel sur toute la carte, cadre irisé, badge ✦ ── */
+.tcg.foil .tcg-face { box-shadow: 0 0 0 1px #ffffff40 inset, 0 calc(var(--w) * .06) calc(var(--w) * .14) #000a, 0 0 calc(var(--w) * .1) #9fe8ff70, 0 0 calc(var(--w) * .2) var(--glow); }
+.tcg.foil .tcg-face::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; mix-blend-mode: color-dodge; opacity: .55;
+  background: conic-gradient(from var(--tcg-ang), #ff7ad9, #ffd25a, #7dffa8, #5cd2ff, #b88cff, #ff7ad9); animation: tcg-spin 7s linear infinite;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
+  padding: calc(var(--w) * .022); }
+.tcg-foil { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; mix-blend-mode: color-dodge;
+  opacity: calc(.16 + var(--o) * .3);
+  background: repeating-linear-gradient(110deg, #ff3cac30 0%, #ffd23c30 4%, #3cffa130 8%, #3cc9ff30 12%, #a43cff30 16%, #ff3cac30 20%),
+              linear-gradient(115deg, transparent 30%, #ffffff60 45%, transparent 60%);
+  background-size: 300% 300%, 250% 250%; background-position: var(--mx) var(--my), 0 0; animation: tcg-foil-sweep 4.5s ease-in-out infinite; }
+@keyframes tcg-foil-sweep { 0% { background-position: var(--mx) var(--my), 120% 0; } 60%, 100% { background-position: var(--mx) var(--my), -40% 0; } }
+.tcg.r-epique .tcg-foil, .tcg.r-legendaire .tcg-foil, .tcg.r-mythique .tcg-foil { opacity: calc(.07 + var(--o) * .16); }      /* elles ont déjà leur holo */
+.tcg-fbadge { position: absolute; left: 4%; top: 6%; z-index: 2; font-size: .6em; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
+  padding: .2em .65em; border-radius: 99px; color: #0b0d16; background: linear-gradient(90deg, #ffb3ec, #ffe79a, #a8ffd0, #a6e6ff, #d7c2ff);
+  box-shadow: 0 0 .6em #fff8, 0 0 0 1px #fff inset; }
+
 /* exemplaire pas encore possédé (collection) */
 .tcg.locked .tcg-face { filter: grayscale(1) brightness(.45); }
-.tcg.locked .tcg-holo, .tcg.locked .tcg-spark { display: none; }
+.tcg.locked .tcg-holo, .tcg.locked .tcg-spark, .tcg.locked .tcg-foil { display: none; }
 
 /* ───────────── Booster Fel-X (film holographique, Félix assis) ───────────── */
 .tcgb { --w: 230px; --k: #e3e9f2; --k2: #6d7685; --mx: 50%; --my: 50%; --o: 0; --tx: 0%;

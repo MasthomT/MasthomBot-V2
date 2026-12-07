@@ -133,3 +133,25 @@ def test_crown_top_legendary_becomes_mythic():
     r = T.crown({"a": "legendaire", "b": "legendaire", "c": "epique"}, {"a": 50, "b": 90, "c": 10})
     assert r == {"a": "legendaire", "b": "mythique", "c": "epique"}
     assert T.crown({"a": "epique"}, {"a": 5}) == {"a": "epique"}          # pas de légendaire : rien ne change
+
+
+def test_foil_roll():
+    rng = random.Random(11)
+    n = 100_000
+    share = sum(B.roll_foil("base", 5.0, rng) for _ in range(n)) / n
+    assert abs(share - .05) < .005
+    assert not any(B.roll_foil("unique", 100.0, rng) for _ in range(100))      # la 1 of 1 n'est jamais brillante
+    assert not any(B.roll_foil("rare", 0, rng) for _ in range(100))
+
+
+def test_recycle_all_keeps_foils():
+    copies = [{"id": 1, "card_id": 7, "serial": 3, "foil": False}, {"id": 2, "card_id": 7, "serial": 9, "foil": True},
+              {"id": 3, "card_id": 7, "serial": 12, "foil": False}, {"id": 4, "card_id": 8, "serial": 1, "foil": False},
+              {"id": 5, "card_id": 9, "serial": 2, "foil": True}, {"id": 6, "card_id": 9, "serial": 5, "foil": True}]
+    # carte 7 : on garde la brillante, les 2 normales partent ; carte 8 : seule ; carte 9 : que des brillantes, rien ne part
+    assert B.duplicates_to_recycle(copies) == [1, 3]
+
+
+def test_clean_config_foil():
+    cfg = B.clean_config({"foil": {"chance": 250, "mult": 0}}, B.DEFAULT_CONFIG)
+    assert cfg["foil"] == {"chance": 100.0, "mult": 1}

@@ -51,6 +51,8 @@ DEFAULT_CONFIG = {
     # recycler un double : l'exemplaire est détruit (son numéro repart dans les boosters), le viewer gagne des éclats
     "recycle": {"enabled": True, "shards": {"base": 1, "commune": 2, "rare": 5, "epique": 15, "legendaire": 40, "mythique": 100},
                 "shop": [[30, "booster"], [100, "xl"]]},
+    # exemplaire brillant : tiré au hasard à la création (toutes raretés sauf 1 of 1) ; recyclé, il rapporte « mult » fois plus d'éclats
+    "foil": {"chance": 5.0, "mult": 3},
 }
 
 _lock = asyncio.Lock()          # tirages / attributions de numéros de série
@@ -65,6 +67,7 @@ async def ensure_tables():
     await T.ensure_tables()
     async with get_db_connection() as db:
         await db.execute("ALTER TABLE tcg_copies ADD COLUMN IF NOT EXISTS revealed BOOLEAN NOT NULL DEFAULT TRUE")
+        await db.execute("ALTER TABLE tcg_copies ADD COLUMN IF NOT EXISTS foil BOOLEAN NOT NULL DEFAULT FALSE")
         await db.execute("""
             CREATE TABLE IF NOT EXISTS tcg_boosters (
                 id SERIAL PRIMARY KEY,
@@ -85,6 +88,7 @@ async def ensure_tables():
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_recycled (id SERIAL PRIMARY KEY, owner_id TEXT NOT NULL, owner_name TEXT NOT NULL DEFAULT '', "
                          "card_id INTEGER NOT NULL, serial INTEGER NOT NULL, rarity TEXT NOT NULL, shards INTEGER NOT NULL, "
                          "created_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+        await db.execute("ALTER TABLE tcg_recycled ADD COLUMN IF NOT EXISTS foil BOOLEAN NOT NULL DEFAULT FALSE")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_talkers (live_id TEXT NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, "
                          "first_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (live_id, user_id))")
     _ready = True
@@ -142,6 +146,10 @@ def clean_config(new: dict, current: dict) -> dict:
         cfg["recycle"] = {"enabled": bool(r.get("enabled")),
                           "shards": {k: max(0, min(10_000, int(vals.get(k, cfg["recycle"]["shards"].get(k, 0)) or 0))) for k in RECYCLABLE},
                           "shop": sorted({b: [a, b] for a, b in shop}.values())}
+    if isinstance(new.get("foil"), dict):
+        f = new["foil"]
+        cfg["foil"] = {"chance": round(max(0.0, min(100.0, float(f.get("chance", cfg["foil"]["chance"]) or 0))), 2),
+                       "mult": max(1, min(20, int(f.get("mult", cfg["foil"]["mult"]) or 1)))}
     if new.get("open_command"):
         cfg["open_command"] = str(new["open_command"]).strip().lstrip("!").lower()[:25] or "ouvrir"
     return cfg
@@ -212,18 +220,24 @@ def _take(pool: dict, rarity: str, rng=random, used_types: set | None = None):
     return None
 
 
-async def _mint(db, card_id: int, owner_id: str, owner_name: str, source: str, revealed: bool) -> int:
+def roll_foil(rarity: str, chance: float, rng=random) -> bool:
+    """Exemplaire brillant ? (la 1 of 1 est déjà unique : jamais brillante)"""
+    return rarity != "unique" and chance > 0 and rng.random() * 100 < chance
+
+
+async def _mint(db, card_id: int, owner_id: str, owner_name: str, source: str, revealed: bool, foil_chance: float = 0.0) -> int:
     cur = await db.execute("SELECT serial FROM tcg_copies WHERE card_id = $1", (card_id,))
     used = {r["serial"] for r in await cur.fetchall()}
-    card_max = T.COPIES[(await (await db.execute("SELECT rarity FROM tcg_cards WHERE id = $1", (card_id,))).fetchone())["rarity"]]
-    serial = next(n for n in range(1, card_max + 1) if n not in used)
-    cur = await db.execute("INSERT INTO tcg_copies (card_id, serial, owner_id, owner_name, source, revealed) "
-                           "VALUES ($1, $2, $3, $4, $5, $6) RETURNING id", (card_id, serial, owner_id, owner_name, source[:30], revealed))
+    rarity = (await (await db.execute("SELECT rarity FROM tcg_cards WHERE id = $1", (card_id,))).fetchone())["rarity"]
+    serial = next(n for n in range(1, T.COPIES[rarity] + 1) if n not in used)
+    cur = await db.execute("INSERT INTO tcg_copies (card_id, serial, owner_id, owner_name, source, revealed, foil) VALUES ($1, $2, $3, $4, $5, $6, $7) "
+                           "RETURNING id", (card_id, serial, owner_id, owner_name, source[:30], revealed, roll_foil(rarity, foil_chance)))
     return (await cur.fetchone())["id"]
 
 
 async def draw_cards(owner_id: str, owner_name: str, minimums: list, source: str, revealed: bool) -> list:
     """Tire une carte par rareté minimale et crée les exemplaires. Renvoie les copy_id."""
+    foil = (await get_config())["foil"]["chance"]
     async with _lock:
         async with get_db_connection() as db:
             pool = await _pool(db)
@@ -232,7 +246,7 @@ async def draw_cards(owner_id: str, owner_name: str, minimums: list, source: str
                 card_id = _take(pool, pick_rarity(m), used_types=used)
                 if card_id is None:
                     break
-                ids.append(await _mint(db, card_id, owner_id, owner_name, source, revealed))
+                ids.append(await _mint(db, card_id, owner_id, owner_name, source, revealed, foil))
     if len(ids) < len(minimums):
         logger.warning(f"⚠️ [TCG] Plus assez de cartes libres : {len(ids)}/{len(minimums)} tirées pour {owner_name}.")
     return ids
@@ -242,7 +256,7 @@ async def copies_by_id(copy_ids: list) -> list:
     if not copy_ids:
         return []
     async with get_db_connection() as db:
-        cur = await db.execute("SELECT k.id AS copy_id, k.serial, k.owner_id, k.owner_name AS owner, k.revealed, k.obtained_at, c.* "
+        cur = await db.execute("SELECT k.id AS copy_id, k.serial, k.owner_id, k.owner_name AS owner, k.revealed, k.foil, k.obtained_at, c.* "
                                "FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id WHERE k.id = ANY($1::int[])", (list(copy_ids),))
         rows = {r["copy_id"]: T.row_to_card(r) for r in await cur.fetchall()}
     return [rows[i] for i in copy_ids if i in rows]
@@ -359,10 +373,10 @@ async def get_shards(owner_id: str) -> int:
     return row["shards"] if row else 0
 
 
-async def _recycle_one(db, owner_id: str, copy_id: int, values: dict) -> int:
+async def _recycle_one(db, owner_id: str, copy_id: int, values: dict, foil_mult: int = 1) -> int:
     """Détruit un exemplaire en double (il en reste au moins un autre, déjà retourné). Renvoie les éclats gagnés."""
     row = await (await db.execute(
-        "SELECT k.id, k.card_id, k.serial, k.owner_name, k.revealed, c.rarity, c.title FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
+        "SELECT k.id, k.card_id, k.serial, k.owner_name, k.revealed, k.foil, c.rarity, c.title FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
         "WHERE k.id = $1 AND k.owner_id = $2", (copy_id, str(owner_id)))).fetchone()
     if not row or row["revealed"] is False:
         raise ValueError("Cette carte n'est pas dans ta collection.")
@@ -372,10 +386,10 @@ async def _recycle_one(db, owner_id: str, copy_id: int, values: dict) -> int:
                                      (str(owner_id), row["card_id"], copy_id))).fetchone()
     if not others["n"]:
         raise ValueError(f"Tu n'as qu'un exemplaire de « {row['title']} » : on ne recycle que les doubles.")
-    gain = int(values.get(row["rarity"], 0))
+    gain = int(values.get(row["rarity"], 0)) * (foil_mult if row["foil"] else 1)
     await db.execute("DELETE FROM tcg_copies WHERE id = $1", (copy_id,))
-    await db.execute("INSERT INTO tcg_recycled (owner_id, owner_name, card_id, serial, rarity, shards) VALUES ($1, $2, $3, $4, $5, $6)",
-                     (str(owner_id), row["owner_name"], row["card_id"], row["serial"], row["rarity"], gain))
+    await db.execute("INSERT INTO tcg_recycled (owner_id, owner_name, card_id, serial, rarity, shards, foil) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                     (str(owner_id), row["owner_name"], row["card_id"], row["serial"], row["rarity"], gain, row["foil"]))
     await db.execute("INSERT INTO tcg_shards (owner_id, owner_name, shards) VALUES ($1, $2, $3) ON CONFLICT (owner_id) DO UPDATE "
                      "SET shards = tcg_shards.shards + EXCLUDED.shards, owner_name = EXCLUDED.owner_name, updated_at = now()",
                      (str(owner_id), row["owner_name"], gain))
@@ -383,7 +397,8 @@ async def _recycle_one(db, owner_id: str, copy_id: int, values: dict) -> int:
 
 
 async def recycle(owner_id: str, copy_ids: list) -> dict:
-    cfg = (await get_config())["recycle"]
+    full = await get_config()
+    cfg, mult = full["recycle"], full["foil"]["mult"]
     if not cfg["enabled"]:
         raise ValueError("Le recyclage est fermé pour le moment.")
     await ensure_tables()
@@ -391,23 +406,35 @@ async def recycle(owner_id: str, copy_ids: list) -> dict:
     async with _lock:
         async with get_db_connection() as db:
             for cid in copy_ids:
-                gained += await _recycle_one(db, owner_id, int(cid), cfg["shards"])
+                gained += await _recycle_one(db, owner_id, int(cid), cfg["shards"], mult)
     total = await get_shards(owner_id)
     logger.info(f"♻️ [TCG] {owner_id} recycle {len(copy_ids)} double(s) : +{gained} éclats ({total}).")
     return {"recycled": len(copy_ids), "gained": gained, "shards": total}
 
 
 async def recycle_all(owner_id: str) -> dict:
-    """Tous les doubles d'un coup : on garde le plus petit numéro de chaque carte."""
+    """Tous les doubles d'un coup : on garde un exemplaire de chaque carte (le brillant s'il y en a un, sinon le plus petit numéro)
+    et on ne touche jamais aux brillants (ils se recyclent un par un, depuis la carte)."""
     await ensure_tables()
     async with get_db_connection() as db:
-        cur = await db.execute("SELECT k.id FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id WHERE k.owner_id = $1 AND k.revealed IS NOT FALSE "
-                               "AND c.rarity = ANY($2::text[]) AND k.serial > (SELECT min(serial) FROM tcg_copies m WHERE m.owner_id = k.owner_id "
-                               "AND m.card_id = k.card_id AND m.revealed IS NOT FALSE)", (str(owner_id), list(RECYCLABLE)))
-        ids = [r["id"] for r in await cur.fetchall()]
+        cur = await db.execute("SELECT k.id, k.card_id, k.serial, k.foil FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
+                               "WHERE k.owner_id = $1 AND k.revealed IS NOT FALSE AND c.rarity = ANY($2::text[])", (str(owner_id), list(RECYCLABLE)))
+        ids = duplicates_to_recycle([dict(r) for r in await cur.fetchall()])
     if not ids:
         raise ValueError("Tu n'as aucun double à recycler.")
     return await recycle(owner_id, ids)
+
+
+def duplicates_to_recycle(copies: list) -> list:
+    """copies = [{id, card_id, serial, foil}] → les id à recycler : ni les brillants, ni l'exemplaire gardé de chaque carte."""
+    by_card = {}
+    for c in copies:
+        by_card.setdefault(c["card_id"], []).append(c)
+    out = []
+    for group in by_card.values():
+        group.sort(key=lambda c: (not c["foil"], c["serial"]))          # gardé = group[0]
+        out += [c["id"] for c in group[1:] if not c["foil"]]
+    return sorted(out)
 
 
 async def buy_with_shards(owner_id: str, kind: str) -> dict:
@@ -647,7 +674,7 @@ async def say_status(user_id: str, display: str):
         row = await (await db.execute(
             "SELECT count(*) FILTER (WHERE k.revealed) AS cards, count(DISTINCT k.card_id) FILTER (WHERE k.revealed) AS diff, "
             "count(*) FILTER (WHERE k.revealed AND c.rarity IN ('rare','epique','legendaire','mythique','unique')) AS rares, "
-            "count(*) FILTER (WHERE NOT k.revealed) AS hidden "
+            "count(*) FILTER (WHERE NOT k.revealed) AS hidden, count(*) FILTER (WHERE k.revealed AND k.foil) AS foils "
             "FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id WHERE k.owner_id = $1", (uid,))).fetchone()
         packs = (await (await db.execute("SELECT count(*) AS n FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL", (uid,))).fetchone())["n"]
     cfg = await get_config()
@@ -656,6 +683,8 @@ async def say_status(user_id: str, display: str):
                    f"le podium, les subs et les bits, ou attrape les drops avec !{'DropTCG' if cfg['drop']['command'] == 'droptcg' else cfg['drop']['command']}. ➜ fel-x.icu/cartes")
         return
     parts = [f"{row['cards']} carte{'s' if row['cards'] > 1 else ''} ({row['diff']} différente{'s' if row['diff'] > 1 else ''}, dont {row['rares']} Rare ou mieux)"]
+    if row["foils"]:
+        parts.append(f"✨ {row['foils']} brillante{'s' if row['foils'] > 1 else ''}")
     if packs:
         parts.append(f"{packs} booster{'s' if packs > 1 else ''} à ouvrir (!{cfg['open_command']})")
     if row["hidden"]:
@@ -802,19 +831,23 @@ async def catch_drop(user_id: str, display: str):
     if not d or d["winner"] or time.time() > d["until"] or d.get("test"):
         return
     d["winner"] = display          # réservé tout de suite : un seul gagnant même si plusieurs tapent en même temps
+    foil = (await get_config())["foil"]["chance"]
     try:
         async with _lock:
             async with get_db_connection() as db:
                 pool = await _pool(db)
                 if not any(c[0] == d["card"]["id"] for c in pool.get(d["card"]["rarity"], [])):
                     raise ValueError("carte épuisée entre-temps")
-                await _mint(db, d["card"]["id"], user_id, display, "drop", revealed=True)
+                copy_id = await _mint(db, d["card"]["id"], user_id, display, "drop", revealed=True, foil_chance=foil)
+                shiny = (await (await db.execute("SELECT foil FROM tcg_copies WHERE id = $1", (copy_id,))).fetchone())["foil"]
     except Exception as e:
         logger.error(f"❌ [TCG] Drop : {e}")
         d["winner"] = None
         return
     d["until"] = time.time() + 8           # le gagnant reste affiché quelques secondes
-    await _say(f"🎉 @{display} attrape « {d['card']['title']} » ({T.RARITIES[ORDER.index(d['card']['rarity'])][1]}) ! Elle est dans sa collection sur fel-x.icu/cartes.")
+    d["foil"] = shiny
+    await _say(f"🎉 @{display} attrape « {d['card']['title']} » ({T.RARITIES[ORDER.index(d['card']['rarity'])][1]}{' ✨ BRILLANTE' if shiny else ''}) ! "
+               "Elle est dans sa collection sur fel-x.icu/cartes.")
 
 
 async def test_overlay() -> dict:
@@ -886,7 +919,7 @@ async def show_on_stream(user_id: str, copy_id: int) -> dict:
     overlay["seq"] += 1
     overlay["shows"].append({"id": overlay["seq"], "owner": c["owner"], "card": c, "copy_id": c["copy_id"]})
     rname = T.RARITIES[T.RARITY_KEYS.index(c["rarity"])][1]
-    await _say(f"✨ {c['owner']} montre sa carte {rname} « {c['title']} » à l'écran !")
+    await _say(f"✨ {c['owner']} montre sa carte {rname}{' BRILLANTE' if c.get('foil') else ''} « {c['title']} » à l'écran !")
     return {"position": len(overlay["shows"]) + (1 if overlay["opening"] or overlay["show"] else 0)}
 
 
@@ -909,7 +942,7 @@ def overlay_state() -> dict:
     drop = None
     if d:   # la carte reste face cachée à l'écran tant qu'elle n'est pas gagnée (seule sa rareté se voit)
         drop = {"id": d["id"], "rarity": d["card"]["rarity"], "left": max(0, round(d["until"] - now)), "winner": d["winner"], "command": d.get("command", "DropTCG"),
-                "card": d["card"] if d["winner"] else None}
+                "card": {**d["card"], "foil": bool(d.get("foil"))} if d["winner"] else None}
     return {"drop": drop, "opening": op and {k: op[k] for k in ("id", "booster", "owner", "cards")},
             "show": sh and {"id": sh["id"], "owner": sh["owner"], "card": sh["card"], "left": max(0, round(sh["until"] - now))},
             "giveaway": (lambda gs: gs if gs and not gs.get("over") else None)(giveaway_state())}

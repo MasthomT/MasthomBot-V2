@@ -73,7 +73,7 @@
     }
     if (d.winner && d.card && !dropCard.classList.contains('flipped')) { dropCard.setCard(d.card); dropCard.flip(); }
     box.querySelector('.banner').innerHTML = d.winner
-      ? 'Attrapée par <b>' + esc(d.winner) + '</b> !<small>' + esc(d.card ? d.card.title : '') + '</small>'
+      ? 'Attrapée par <b>' + esc(d.winner) + '</b> !<small>' + (d.card && d.card.foil ? '✦ BRILLANTE · ' : '') + esc(d.card ? d.card.title : '') + '</small>'
       : 'Carte <b>' + RN[d.rarity] + '</b> sauvage !<small>Tape <b>!' + esc(d.command) + '</b> — ' + d.left + ' s</small>';
   }
 
@@ -107,7 +107,7 @@
     showId = sh.id;
     const c = sh.card, rc = TCG.RCOL[c.rarity] || '#fff';
     box.style.setProperty('--rc', rc);
-    box.querySelector('.banner').innerHTML = '<b>' + esc(sh.owner) + '</b> montre sa carte<small>' + RN[c.rarity] + ' · n° ' + c.serial + ' / ' + c.copies + '</small>';
+    box.querySelector('.banner').innerHTML = '<b>' + esc(sh.owner) + '</b> montre sa carte<small>' + RN[c.rarity] + (c.foil ? ' ✦ Brillante' : '') + ' · n° ' + c.serial + ' / ' + c.copies + '</small>';
     const slot = box.querySelector('.slot'); slot.innerHTML = '';
     const el = TCG.render(c, { width: 360, tilt: false }); slot.appendChild(el);
     // reflets holo qui bougent tout seuls (pas de souris à l'écran)

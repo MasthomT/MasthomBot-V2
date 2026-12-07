@@ -80,7 +80,7 @@
     opts = opts || {};
     const r = RAR[card.rarity] ? card.rarity : 'base';
     const el = document.createElement('div');
-    el.className = 'tcg r-' + r + ' t-' + (TYPES[card.type] ? card.type : 'moment') + (opts.locked ? ' locked' : '');
+    el.className = 'tcg r-' + r + ' t-' + (TYPES[card.type] ? card.type : 'moment') + (opts.locked ? ' locked' : '') + (card.foil ? ' foil' : '');
     if (opts.width) el.style.setProperty('--w', opts.width + 'px');
     const max = card.copies || 0;
     const ser = card.serial ? (max === 1 ? '1 / 1' : '#' + card.serial + ' / ' + max) : (max === 1 ? 'Unique' : max + ' ex.');
@@ -90,7 +90,7 @@
       + '<span class="tcg-rar"><svg viewBox="0 0 24 24" fill="currentColor">' + GEM[r] + '</svg>' + RAR[r].name + '</span></div>'
       + '<div class="tcg-title" title="' + esc(card.title) + '">' + esc(card.title) + '</div>'
       + '<div class="tcg-sub">' + esc(card.subtitle) + '</div>'
-      + '<div class="tcg-art">' + art(card) + '</div>'
+      + '<div class="tcg-art">' + art(card) + (card.foil ? '<span class="tcg-fbadge">✦ Brillante</span>' : '') + '</div>'
       + (info ? '<div class="tcg-info">' + info + '</div>' : '')
       + '<div class="tcg-flavor">' + esc(card.flavor).replace(/\n/g, '<br>') + '</div>'
       + (card.link && /^https:\/\//.test(card.link) ? '<a class="tcg-act" href="' + esc(card.link) + '" target="_blank" rel="noopener">' + esc(card.link_label || 'Voir') + '</a>' : '')
@@ -100,7 +100,7 @@
       + '<div class="tcg-stat def" style="color:#7ec8ff"><div><small>DÉFENSE</small><b style="color:#fff">' + (+card.defense || 0) + '</b></div>' + SHIELD + '</div>'
       + '</div>'
       + (r === 'unique' && card.signature ? '<div class="tcg-sig">' + esc(card.signature) + '</div>' : '')
-      + '</div></div><div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>';
+      + '</div></div><div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' : '');
     if (opts.tilt !== false) tilt(el);
     return el;
   }
@@ -371,7 +371,7 @@
       if (!card || el.classList.contains('flipped')) return;
       el.style.setProperty('--rc', RCOL[card.rarity] || '#fff');
       el.classList.add('flipped');
-      if (['epique', 'legendaire', 'mythique', 'unique'].includes(card.rarity)) setTimeout(() => el.classList.add('reveal-glow'), 380);
+      if (card.foil || ['epique', 'legendaire', 'mythique', 'unique'].includes(card.rarity)) setTimeout(() => el.classList.add('reveal-glow'), 380);
       setTimeout(() => tilt(el.querySelector('.tcgf-front .tcg')), 800);
     };
     if (card) el.setCard(card);
