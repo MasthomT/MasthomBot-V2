@@ -20,13 +20,15 @@
   #drop .banner { font-size: 24px; white-space: normal; width: 270px; box-sizing: border-box; padding: 10px 14px; }
   .banner small { display: block; font-size: 20px; font-weight: 600; color: #cfd6e4; }
   /* ouverture d'un booster au centre */
-  /* ouverture d'un booster : en bas au centre, à 50 px du bord (ne couvre plus le milieu de l'écran) */
-  #open { position: absolute; inset: 0; box-sizing: border-box; padding-bottom: 50px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 22px; opacity: 0; transition: opacity .6s; }
+  /* ouverture d'un booster : petite, en bas à droite, à 50 px des bords (ne couvre plus le milieu de l'écran) */
+  #open { position: absolute; inset: 0; box-sizing: border-box; padding: 0 50px 50px 0; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; gap: 14px; opacity: 0; transition: opacity .6s; }
+  #open .banner { font-size: 24px; padding: 8px 20px; }
+  #open .packz { margin-right: 304px; }          /* paquet centré au-dessus des 5 cartes (5 × 150 + 4 × 12 = 798 px) */
   #open.on { opacity: 1; }
-  #open .veil { position: absolute; left: 0; right: 0; bottom: 0; height: 560px; background: radial-gradient(ellipse 60% 100% at 50% 100%, #0b0d16cc 0%, #0b0d1600 75%); z-index: -1; }
+  #open .veil { position: absolute; right: 0; bottom: 0; width: 1100px; height: 460px; background: radial-gradient(ellipse 70% 100% at 85% 100%, #0b0d16bb 0%, #0b0d1600 75%); z-index: -1; }
   #open .packz { transition: transform .6s ease-in, opacity .6s; }
   #open .packz.gone { transform: translateY(500px) scale(.5); opacity: 0; }
-  #open .hand { display: flex; gap: 22px; }
+  #open .hand { display: flex; gap: 12px; }
   #open .hand .tcgf { animation: deal .6s cubic-bezier(.2,.9,.3,1.2) backwards; }
   @keyframes deal { from { transform: translateY(300px) scale(.3); opacity: 0; } }
   /* carte montrée par un viewer, à gauche de l'écran */
@@ -159,14 +161,14 @@
     const packz = box.querySelector('.packz'), hand = box.querySelector('.hand');
     packz.className = 'packz'; packz.innerHTML = ''; hand.innerHTML = '';
     box.querySelector('.banner').innerHTML = '<b>' + esc(o.owner) + '</b> ouvre un ' + esc(o.booster.name);
-    const pack = TCG.booster(o.booster.kind, { width: 300, tilt: false }); packz.appendChild(pack);
+    const pack = TCG.booster(o.booster.kind, { width: 190, tilt: false }); packz.appendChild(pack);
     box.classList.add('on');
     setTimeout(() => pack.classList.add('shake'), 1200);
     setTimeout(() => TCG.autoTear(pack, 900, () => pack.classList.add('opened')), 1750);   // la bande du haut se déchire toute seule
     setTimeout(() => packz.classList.add('gone'), 3700);
     setTimeout(() => {
       packz.innerHTML = '';
-      const flips = o.cards.map((c, i) => { const f = TCG.flipCard(c, { width: 230 }); f.style.animationDelay = (i * .12) + 's'; hand.appendChild(f); return f; });
+      const flips = o.cards.map((c, i) => { const f = TCG.flipCard(c, { width: 150 }); f.style.animationDelay = (i * .12) + 's'; hand.appendChild(f); return f; });
       flips.forEach((f, i) => setTimeout(() => f.flip(), 1200 + i * 1100));    // la plus rare se retourne en dernier
     }, 4300);
   }
