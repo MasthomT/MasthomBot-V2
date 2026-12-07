@@ -56,7 +56,7 @@
 .tcg.t-viewer { --t: #45d6c8; } .tcg.t-moderateur { --t: #3ee08a; } .tcg.t-clip { --t: #ff5a76; }
 .tcg.t-clipper { --t: #ffa24a; } .tcg.t-categorie { --t: #9b8cff; } .tcg.t-streamer { --t: #ffd25a; } .tcg.t-moment { --t: #ff7ad9; }
 .tcg.t-emote { --t: #b6f04a; } .tcg.t-commande { --t: #38c8ff; }
-.tcg.t-raid { --t: #ff6a3d; } .tcg.t-record { --t: #ffe14d; } .tcg.t-felix { --t: #8dff6a; }
+.tcg.t-record { --t: #ffe14d; } .tcg.t-felix { --t: #8dff6a; }
 .tcg .tcg-type { display: inline-flex; align-items: center; gap: .4em; color: #0b0d16; background: var(--t, var(--c)); box-shadow: 0 0 .6em color-mix(in srgb, var(--t, var(--c)) 45%, transparent); }
 .tcg .tcg-type svg { width: 1.15em; height: 1.15em; }
 .tcg-in::after { content: ''; position: absolute; left: 0; top: 12%; bottom: 12%; width: calc(var(--w) * .011); border-radius: 0 9px 9px 0;
@@ -126,12 +126,6 @@
 .tcg.playing .tcg-art .snd .st { display: inline; }
 .tcg.locked .tcg-art .snd { display: none; }
 
-/* Raid : bandeau RAID et nombre de viewers amenés */
-.tcg.t-raid .tcg-art .shade { position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(200deg, transparent 30%, #0a0a14dd); pointer-events: none; }
-.tcg-art .raidtag { position: absolute; left: 5%; top: 8%; display: flex; align-items: center; gap: .3em; font-weight: 800; font-size: .72em; letter-spacing: .16em;
-  padding: .15em .6em; border-radius: .35em; color: #0b0d16; background: var(--t); box-shadow: 0 0 .7em color-mix(in srgb, var(--t) 70%, transparent); transform: skewX(-8deg); }
-.tcg-art .raidtag svg { width: 1.1em; height: 1.1em; }
-.tcg-art .raidn { position: absolute; left: 6%; bottom: 8%; font-weight: 800; font-size: 1.9em; line-height: 1; color: #fff; text-shadow: 0 0 .4em var(--t), 0 .1em .3em #000; }
 /* Record : le chiffre en grand */
 .tcg-art .rec-n { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; font-size: 2.6em;
   line-height: .95; color: #fff; text-shadow: 0 0 .35em var(--t), 0 .08em .25em #000; }

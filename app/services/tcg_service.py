@@ -36,7 +36,7 @@ RARITIES = [
 ]
 RARITY_KEYS = [r[0] for r in RARITIES]
 COPIES = {r[0]: r[2] for r in RARITIES}
-TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "emote", "commande", "raid", "record", "felix", "moment"]
+TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "emote", "commande", "record", "felix", "moment"]
 PEOPLE = ("viewer", "moderateur")   # cartes d'une personne du t'chat (un modo a une carte Modérateur)
 STATUSES = ["draft", "published", "proposed", "rejected", "retired"]
 # Part des cartes d'un type (du meilleur au moins bon) pour chaque rareté calculée.
@@ -805,9 +805,6 @@ async def sync_all() -> dict:
             except Exception as e:
                 logger.warning(f"⚠️ [TCG] Emotes indisponibles ({e}) : cartes Emote inchangées.")
                 emotes = []
-            sync_state["step"] = "Raids reçus…"
-            raids = await _raid_rows()
-            raiders = await _users_by_login(s, [r["login"] for r in raids])
             sync_state["step"] = "Catégories (heures de live)…"
             try:
                 categories = await _category_hours(s, me.get("login") or settings.TWITCH_CHANNEL.replace("#", ""))
@@ -900,22 +897,6 @@ async def sync_all() -> dict:
                 flavor=(c["text"][:180] or f"Tape !{k} dans le t'chat pendant le live."),
                 rarity=r, score=cu[k], attack=power(pc2[k], r, k + "a"), defense=power(1 - pc2[k] * .5, r, k + "d")))
 
-        # ── Raids reçus : une carte par raid, rareté selon les viewers amenés ──
-        rv = {str(r["id"]): r["viewers"] for r in raids}
-        rrar, prv = crown(rank_rarities(rv), rv), percentiles(rv)
-        nth = {}
-        for r in raids:
-            k, u = str(r["id"]), raiders.get(r["login"].lower()) or {}
-            nth[r["login"].lower()] = n = nth.get(r["login"].lower(), 0) + 1
-            name = u.get("display_name") or r["login"]
-            cards.append(dict(
-                type="raid", ref=k, title=name, subtitle=f"Raid du {fr_date(r['at'])}",
-                image=u.get("offline_image_url") or u.get("profile_image_url", ""), avatar=u.get("profile_image_url", ""),
-                info=[["Viewers", fmt_int(r["viewers"])], ["Raid", f"{n}ᵉ" if n > 1 else "1ᵉʳ"]],
-                flavor=f"{name} débarque avec {r['viewers']} viewer{'s' if r['viewers'] > 1 else ''} le {fr_date(r['at'])}." + (f"\nSon {n}ᵉ raid chez {channel_name} !" if n > 1 else f"\nSon premier raid chez {channel_name} !"),
-                link=f"https://www.twitch.tv/{u['login']}" if u.get("login") else "", link_label="Chaîne",
-                rarity=rrar[k], score=r["viewers"], attack=power(prv[k], rrar[k], k + "a"), defense=power(min(1, n / 5), rrar[k], k + "d")))
-
         # ── Records de la chaîne : un nouveau record = une nouvelle carte (l'ancienne publiée reste en souvenir) ──
         records = await _record_rows(cats if categories else [])
         holders = {}
@@ -980,7 +961,7 @@ async def sync_all() -> dict:
             counts["removed"] = await _prune_viewers(db, {c["ref"] for c in viewer_cards})
             counts["records_pruned"] = await _prune_records(db, rec_refs, {r["key"] for r in records})
         counts["clips"], counts["clippers"], counts["viewers"], counts["categories"], counts["partners"] = len(clips), len(by), len(viewer_cards), len(cats), len(partners)
-        counts["emotes"], counts["commandes"], counts["raids"], counts["records"] = len(emotes), len(cmds), len(raids), len(records)
+        counts["emotes"], counts["commandes"], counts["records"] = len(emotes), len(cmds), len(records)
         sync_state.update(counts=counts, last=datetime.now(timezone.utc).isoformat(), step="Terminé")
         logger.info(f"🃏 [TCG] Synchronisation : {counts}")
     except Exception as e:
