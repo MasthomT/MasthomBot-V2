@@ -41,6 +41,7 @@
                 <span id="syncInfo" class="text-xs text-slate-400"></span>
                 <button class="btn" id="btnSync"><i class="fas fa-rotate mr-1"></i>Synchroniser</button>
                 <button class="btn" id="btnNew"><i class="fas fa-plus mr-1"></i>Nouvelle carte</button>
+                <button class="btn" id="btnNewFelix" title="Série Félix : ajoute l'illustration dans l'éditeur (Image)"><i class="fas fa-cat mr-1"></i>Nouvelle carte Félix</button>
                 <button class="btn" id="btnExtra"><i class="fas fa-user-plus mr-1"></i>Viewers ajoutés à la main</button>
                 <button class="btn btn-main" id="btnPublish"><i class="fas fa-paper-plane mr-1"></i>Publier les brouillons</button>
             </div>
@@ -423,6 +424,11 @@
     $('btnNew').onclick = async () => {
         const title = prompt('Titre de la nouvelle carte (type Moment — tu pourras tout modifier ensuite) :'); if (!title) return;
         const j = await send('POST', '/admin/api/tcg/cards', { data: { type: 'moment', title } });
+        await loadCards(); loadOverview(); openCard(j.card.id);
+    };
+    $('btnNewFelix').onclick = async () => {
+        const title = prompt('Nom de la carte Félix (ex. « Félix chevalier d\'Hyrule ») — ajoute ensuite son illustration dans le champ Image :'); if (!title) return;
+        const j = await send('POST', '/admin/api/tcg/cards', { data: { type: 'felix', title, subtitle: 'Série Félix', flavor: 'Félix, le chat noir aux yeux vert clair.' } });
         await loadCards(); loadOverview(); openCard(j.card.id);
     };
     // ── Boosters & gains ──

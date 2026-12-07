@@ -10,7 +10,7 @@
     mythique:   { name: 'Mythique' },
     unique:     { name: '1 of 1' },
   };
-  const TYPES = { viewer: 'Viewer', moderateur: 'Modérateur', clip: 'Clip', clipper: 'Clipper', categorie: 'Catégorie', streamer: 'Streamer', emote: 'Emote', commande: 'Commande', moment: 'Moment' };
+  const TYPES = { viewer: 'Viewer', moderateur: 'Modérateur', clip: 'Clip', clipper: 'Clipper', categorie: 'Catégorie', streamer: 'Streamer', emote: 'Emote', commande: 'Commande', raid: 'Raid', record: 'Record', felix: 'Félix', moment: 'Moment' };
   // fichiers servis par le bot (/static/…) : sur fel-x.icu il faut l'adresse du bot, prise sur ce script
   const BASE = (() => { try { return new URL(document.currentScript.src).origin; } catch (e) { return ''; } })();
   // une forme de gemme par rareté
@@ -32,6 +32,9 @@
     streamer: '<path d="M3 17 L4.5 7 L9 11.5 L12 4.5 L15 11.5 L19.5 7 L21 17 Z"/><rect x="3" y="18.3" width="18" height="2.4" rx="1"/>',
     emote: '<circle cx="12" cy="12" r="9.5"/><circle cx="8.8" cy="10" r="1.4" fill="#0c0d16"/><circle cx="15.2" cy="10" r="1.4" fill="#0c0d16"/><path d="M7.5 14 Q12 18.5 16.5 14" fill="none" stroke="#0c0d16" stroke-width="1.8" stroke-linecap="round"/>',
     commande: '<path d="M3 9.5 H7 L12.5 5 V19 L7 14.5 H3 Z"/><path d="M16 8.5 Q18.5 12 16 15.5 M18.8 6 Q23 12 18.8 18" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>',
+    raid: '<path d="M3 20 L9 4 L12 11 L15 4 L21 20 Z"/>',
+    record: '<path d="M7 3 H17 V9 A5 5 0 0 1 7 9 Z"/><path d="M7 5 H3.5 Q3.5 10 7.5 10.5 M17 5 H20.5 Q20.5 10 16.5 10.5" fill="none" stroke="#fff" stroke-width="1.6"/><rect x="10.8" y="13" width="2.4" height="4"/><rect x="7.5" y="17.5" width="9" height="3" rx="1"/>',
+    felix: '<path d="M5 3.5 L8.6 8 Q12 6.8 15.4 8 L19 3.5 L19.6 10.5 Q21 12.5 21 15 Q21 21 12 21 Q3 21 3 15 Q3 12.5 4.4 10.5 Z"/><ellipse cx="9" cy="14" rx="1.6" ry="1.9" fill="#9dff7a"/><ellipse cx="15" cy="14" rx="1.6" ry="1.9" fill="#9dff7a"/><ellipse cx="9" cy="14.2" rx=".5" ry="1.3" fill="#0c0d16"/><ellipse cx="15" cy="14.2" rx=".5" ry="1.3" fill="#0c0d16"/>',
     moment: '<path d="M13.5 2 L5 13.5 H11 L9.5 22 L19 9.5 H13 Z"/>',
   };
   // petite icône du badge de type
@@ -44,6 +47,9 @@
     streamer: '<path d="M3 17 L4.5 7 L9 11.5 L12 4.5 L15 11.5 L19.5 7 L21 17 Z"/>',
     emote: '<circle cx="12" cy="12" r="9.5"/><circle cx="8.8" cy="10" r="1.5" fill="#0b0d16"/><circle cx="15.2" cy="10" r="1.5" fill="#0b0d16"/><path d="M7.5 14 Q12 18.5 16.5 14" fill="none" stroke="#0b0d16" stroke-width="2" stroke-linecap="round"/>',
     commande: '<path d="M3 9.5 H7 L12.5 5 V19 L7 14.5 H3 Z"/><path d="M16 8.5 Q18.5 12 16 15.5 M18.8 6 Q23 12 18.8 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    raid: '<path d="M3 20 L9 4 L12 11 L15 4 L21 20 Z"/>',
+    record: '<path d="M7 3 H17 V9 A5 5 0 0 1 7 9 Z"/><path d="M7 5 H3.5 Q3.5 10 7.5 10.5 M17 5 H20.5 Q20.5 10 16.5 10.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10.8" y="13" width="2.4" height="4"/><rect x="7.5" y="17.5" width="9" height="3" rx="1"/>',
+    felix: '<path d="M5 3.5 L8.6 8 Q12 6.8 15.4 8 L19 3.5 L19.6 10.5 Q21 12.5 21 15 Q21 21 12 21 Q3 21 3 15 Q3 12.5 4.4 10.5 Z"/>',
     moment: '<path d="M13.5 2 L5 13.5 H11 L9.5 22 L19 9.5 H13 Z"/>',
   };
   // illustration : chaque type a sa mise en scène pour qu'on ne les confonde pas
@@ -66,6 +72,24 @@
       return '<div class="pic id">' + (img ? '<i class="bd" style="background-image:url(' + img + ')"></i>' : '') + '</div>'
         + (img ? '<div class="box" style="background-image:url(' + img + ')"></div>'
                : '<div class="box ph"><svg viewBox="0 0 24 24" fill="#fff">' + PH.categorie + '</svg></div>');
+    }
+    if (t === 'raid') {                    // le streamer qui débarque : son image, son avatar, le nombre de viewers amenés
+      const v = (card.info || []).find(i => /viewer/i.test(i[0]));
+      return (img ? '<div class="pic" style="background-image:url(' + img + ')"></div>' : ph)
+        + '<div class="shade"></div><span class="raidtag"><svg viewBox="0 0 24 24" fill="currentColor">' + TICON.raid + '</svg>RAID</span>'
+        + (v ? '<span class="raidn">+' + esc(v[1]) + '</span>' : '')
+        + (av ? '<div class="av" style="background-image:url(' + av + ')"></div>' : '');
+    }
+    if (t === 'record') {                  // le chiffre du record en grand, sur l'image assombrie
+      const v = (card.info || []).find(i => /record/i.test(i[0]));
+      const m = v ? String(v[1]).match(/^([\d\s\u202f.,]+)\s*(.*)$/) : null;
+      return '<div class="pic id">' + (img ? '<i class="bd" style="background-image:url(' + img + ')"></i>' : '') + '</div>'
+        + '<div class="rec-n">' + (m ? esc(m[1].trim()) + '<small>' + esc(m[2]) + '</small>' : '<svg viewBox="0 0 24 24" fill="currentColor">' + PH.record + '</svg>') + '</div>'
+        + (av ? '<div class="av" style="background-image:url(' + av + ')"></div>' : '');
+    }
+    if (t === 'felix') {                   // illustration pleine, encadrée de pattes
+      return (img ? '<div class="pic felix" style="background-image:url(' + img + ')"></div>'
+                  : '<div class="pic felix ph"><svg viewBox="0 0 24 24" fill="#111">' + PH.felix + '</svg></div>') + '<i class="paws"></i>';
     }
     if (t === 'emote') {                   // l'emote en grand, posée sur un halo
       return '<div class="pic emo"><i class="ring"></i>' + (img ? '<div class="emote" style="background-image:url(' + img + ')"></div>'
@@ -119,6 +143,9 @@
     if (opts.width) el.style.setProperty('--w', opts.width + 'px');
     const max = card.copies || 0;
     const ser = card.serial ? (max === 1 ? '1 / 1' : '#' + card.serial + ' / ' + max) : (max === 1 ? 'Unique' : max + ' ex.');
+    // numéros spéciaux : le tout premier et le tout dernier exemplaire d'une carte
+    const special = max > 1 && card.serial ? (card.serial === 1 ? 'N° 1' : card.serial === max ? 'Dernier' : '') : '';
+    if (special) el.classList.add('special');
     const info = (card.info || []).slice(0, 2).map(i => '<div><span>' + esc(i[0]) + '</span><b>' + esc(i[1]) + '</b></div>').join('');
     el.innerHTML = '<div class="tcg-face"><div class="tcg-in">'
       + '<div class="tcg-top"><span class="tcg-type"><svg viewBox="0 0 24 24" fill="currentColor">' + (TICON[card.type] || TICON.moment) + '</svg>' + esc(TYPES[card.type] || card.type) + '</span>'
@@ -131,7 +158,7 @@
       + (card.link && /^https:\/\//.test(card.link) ? '<a class="tcg-act" href="' + esc(card.link) + '" target="_blank" rel="noopener">' + esc(card.link_label || 'Voir') + '</a>' : '')
       + '<div class="tcg-foot">'
       + '<div class="tcg-stat" style="color:#ff9a6a">' + SWORD + '<div><small>ATTAQUE</small><b style="color:#fff">' + (+card.attack || 0) + '</b></div></div>'
-      + '<div class="tcg-ser">' + esc(ser) + (card.owner ? '<em>' + esc(card.owner) + '</em>' : '') + '</div>'
+      + '<div class="tcg-ser">' + (special ? '<span class="tcg-spec">★ ' + special + '</span>' : '') + esc(ser) + (card.owner ? '<em>' + esc(card.owner) + '</em>' : '') + '</div>'
       + '<div class="tcg-stat def" style="color:#7ec8ff"><div><small>DÉFENSE</small><b style="color:#fff">' + (+card.defense || 0) + '</b></div>' + SHIELD + '</div>'
       + '</div>'
       + (r === 'unique' && card.signature ? '<div class="tcg-sig">' + esc(card.signature) + '</div>' : '')

@@ -163,3 +163,12 @@ def test_emote_rarity_and_counts():
     assert T.emote_rarity({"emote_type": "subscriptions", "tier": "2000", "format": ["static"]}) == "epique"
     assert T.emote_rarity({"emote_type": "subscriptions", "tier": "3000", "format": ["static", "animated"]}) == "legendaire"
     assert T.emote_counts("25:0-4,12-16/1902:6-10") == {"25": 2, "1902": 1} and T.emote_counts("") == {}
+
+
+def test_event_details_formats():
+    assert T.event_details('{"viewers": "12"}') == {"viewers": "12"}
+    assert T.event_details("{'viewers': 38, 'xp': 380}")["viewers"] == 38
+    assert T.event_details("Raid de 22 personnes (+220 EXP)") == {"viewers": 22}
+    assert T.event_details("A offert 5 abonnement(s) Tier 1 (+750 EXP)") == {"count": 5}
+    assert T.event_details("Don de 100 Bits (+5 EXP)") == {"bits": 100}
+    assert T.event_details("") == {} and T.event_details("n'importe quoi") == {}

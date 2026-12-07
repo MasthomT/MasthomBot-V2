@@ -7,6 +7,7 @@
   (elle est alors verrouillée et la synchronisation n'y touche plus).
 - Exemplaires : tcg_copies (numéro de série, propriétaire).
 """
+import ast
 import asyncio
 import json
 import logging
@@ -35,7 +36,7 @@ RARITIES = [
 ]
 RARITY_KEYS = [r[0] for r in RARITIES]
 COPIES = {r[0]: r[2] for r in RARITIES}
-TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "emote", "commande", "moment"]
+TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "emote", "commande", "raid", "record", "felix", "moment"]
 PEOPLE = ("viewer", "moderateur")   # cartes d'une personne du t'chat (un modo a une carte Modérateur)
 STATUSES = ["draft", "published", "proposed", "rejected", "retired"]
 # Part des cartes d'un type (du meilleur au moins bon) pour chaque rareté calculée.
@@ -300,6 +301,106 @@ async def _users(session, ids: list) -> dict:
         data = await _get(session, "users", [("id", i) for i in ids[k:k + 100]])
         out.update({u["id"]: u for u in data.get("data", [])})
     return out
+
+
+async def _users_by_login(session, logins: list) -> dict:
+    out = {}
+    logins = [l for l in dict.fromkeys(x.lower() for x in logins if x) if re.fullmatch(r"\w{2,25}", l)]
+    for k in range(0, len(logins), 100):
+        data = await _get(session, "users", [("login", l) for l in logins[k:k + 100]])
+        out.update({u["login"]: u for u in data.get("data", [])})
+    return out
+
+
+def event_details(raw) -> dict:
+    """stream_events.details : JSON, dict Python (anciens événements) ou phrase (« A offert 5 abonnement(s) »)."""
+    if not raw:
+        return {}
+    for parse in (json.loads, ast.literal_eval):
+        try:
+            d = parse(raw)
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            pass
+    m = re.search(r"(\d+)\s*(abonnement|bits|personne)", raw, re.I)
+    if not m:
+        return {}
+    n, what = int(m.group(1)), m.group(2).lower()
+    return {"viewers": n} if what == "personne" else {"count": n} if what == "abonnement" else {"bits": n}
+
+
+def _int(v) -> int:
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+async def _raid_rows() -> list:
+    """Raids reçus (avec le streamer qui raide connu) : [{login, viewers, at}] du plus ancien au plus récent."""
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT id, username, details, timestamp FROM stream_events WHERE event_type = 'raid' "
+                               "AND coalesce(username, '') NOT IN ('', 'None') ORDER BY timestamp")
+        rows = await cur.fetchall()
+    out = []
+    for r in rows:
+        v = _int(event_details(r["details"]).get("viewers"))
+        if v > 0:
+            out.append({"id": r["id"], "login": r["username"].strip(), "viewers": v, "at": r["timestamp"]})
+    return out
+
+
+async def _record_rows(categories: list) -> list:
+    """Les records de la chaîne : [{key, title, value, label, who, at, game, rarity}] (un nouveau record = une nouvelle carte)."""
+    out = []
+    async with get_db_connection() as db:
+        async def events(t):
+            return [dict(r) for r in await (await db.execute(
+                "SELECT username, details, timestamp FROM stream_events WHERE event_type = $1", (t,))).fetchall()]
+        raids = await _raid_rows()
+        if raids:
+            r = max(raids, key=lambda x: x["viewers"])
+            out.append(dict(key="raid", title="Plus gros raid reçu", value=r["viewers"], label=f"{r['viewers']} viewers", who=r["login"], at=r["at"], rarity="epique"))
+        bits = [(e, _int(event_details(e["details"]).get("bits"))) for e in await events("cheer")]
+        if bits and max(b for _, b in bits) > 0:
+            e, b = max(bits, key=lambda x: x[1])
+            out.append(dict(key="bits", title="Plus gros don de bits", value=b, label=f"{fmt_int(b)} bits", who=e["username"], at=e["timestamp"], rarity="epique"))
+        gifts = [(e, _int(event_details(e["details"]).get("count"))) for e in await events("subgift")]
+        if gifts and max(g for _, g in gifts) > 0:
+            e, g = max(gifts, key=lambda x: (x[1], -x[0]["timestamp"].timestamp()))
+            out.append(dict(key="subgift", title="Plus de subs offerts d'un coup", value=g, label=f"{g} sub{'s' if g > 1 else ''}", who=e["username"], at=e["timestamp"], rarity="epique"))
+        hts = [(e, event_details(e["details"])) for e in await events("hype_train")]
+        if hts:
+            e, d = max(hts, key=lambda x: (_int(x[1].get("level")), _int(x[1].get("total"))))
+            lv = _int(d.get("level"))
+            if lv:
+                out.append(dict(key="hypetrain", title="Plus gros Hype Train", value=lv, label=f"niveau {lv}", who=e["username"], at=e["timestamp"], rarity="epique"))
+        day = await (await db.execute("SELECT day, sum(messages) AS n FROM viewer_daily_stats GROUP BY day ORDER BY n DESC, day LIMIT 1")).fetchone()
+        if day and day["n"]:
+            out.append(dict(key="chatday", title="Journée la plus bavarde", value=day["n"], label=f"{fmt_int(day['n'])} messages", who="", at=day["day"], rarity="rare"))
+        top = await (await db.execute("SELECT d.day, d.messages, v.username FROM viewer_daily_stats d JOIN viewers v ON v.twitch_id = d.twitch_id "
+                                      "ORDER BY d.messages DESC, d.day LIMIT 1")).fetchone()
+        if top and top["messages"]:
+            out.append(dict(key="chatter", title="Plus de messages en un jour", value=top["messages"], label=f"{fmt_int(top['messages'])} messages", who=top["username"], at=top["day"], rarity="rare"))
+        fol = await (await db.execute("SELECT timestamp::date AS d, count(*) AS n FROM stream_events WHERE event_type = 'follow' GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 1")).fetchone()
+        if fol and fol["n"] > 1:
+            out.append(dict(key="follows", title="Plus de follows en un jour", value=fol["n"], label=f"{fol['n']} follows", who="", at=fol["d"], rarity="rare"))
+    if categories:
+        c = max(categories, key=lambda x: x["max"])
+        if c["max"]:
+            out.append(dict(key="viewers", title="Record de viewers", value=int(c["max"]), label=f"{fmt_int(c['max'])} viewers", who="", at=None, game=c["name"], box=c["box"], rarity="legendaire"))
+    return out
+
+
+async def _prune_records(db, current: set, keys: set) -> int:
+    """Un record battu : l'ancienne carte encore en brouillon (jamais publiée) disparaît. Les publiées restent, en souvenir."""
+    cur = await db.execute("SELECT id, ref FROM tcg_cards WHERE type = 'record' AND status = 'draft' AND ref IS NOT NULL "
+                           "AND NOT EXISTS (SELECT 1 FROM tcg_copies k WHERE k.card_id = tcg_cards.id)")
+    gone = [r["id"] for r in await cur.fetchall() if r["ref"] not in current and r["ref"].rsplit("-", 1)[0] in keys]
+    if gone:
+        await db.execute("DELETE FROM tcg_cards WHERE id = ANY($1::int[])", (gone,))
+    return len(gone)
 
 
 async def _games(session, ids: list) -> dict:
@@ -704,6 +805,9 @@ async def sync_all() -> dict:
             except Exception as e:
                 logger.warning(f"⚠️ [TCG] Emotes indisponibles ({e}) : cartes Emote inchangées.")
                 emotes = []
+            sync_state["step"] = "Raids reçus…"
+            raids = await _raid_rows()
+            raiders = await _users_by_login(s, [r["login"] for r in raids])
             sync_state["step"] = "Catégories (heures de live)…"
             try:
                 categories = await _category_hours(s, me.get("login") or settings.TWITCH_CHANNEL.replace("#", ""))
@@ -796,6 +900,44 @@ async def sync_all() -> dict:
                 flavor=(c["text"][:180] or f"Tape !{k} dans le t'chat pendant le live."),
                 rarity=r, score=cu[k], attack=power(pc2[k], r, k + "a"), defense=power(1 - pc2[k] * .5, r, k + "d")))
 
+        # ── Raids reçus : une carte par raid, rareté selon les viewers amenés ──
+        rv = {str(r["id"]): r["viewers"] for r in raids}
+        rrar, prv = crown(rank_rarities(rv), rv), percentiles(rv)
+        nth = {}
+        for r in raids:
+            k, u = str(r["id"]), raiders.get(r["login"].lower()) or {}
+            nth[r["login"].lower()] = n = nth.get(r["login"].lower(), 0) + 1
+            name = u.get("display_name") or r["login"]
+            cards.append(dict(
+                type="raid", ref=k, title=name, subtitle=f"Raid du {fr_date(r['at'])}",
+                image=u.get("offline_image_url") or u.get("profile_image_url", ""), avatar=u.get("profile_image_url", ""),
+                info=[["Viewers", fmt_int(r["viewers"])], ["Raid", f"{n}ᵉ" if n > 1 else "1ᵉʳ"]],
+                flavor=f"{name} débarque avec {r['viewers']} viewer{'s' if r['viewers'] > 1 else ''} le {fr_date(r['at'])}." + (f"\nSon {n}ᵉ raid chez {channel_name} !" if n > 1 else f"\nSon premier raid chez {channel_name} !"),
+                link=f"https://www.twitch.tv/{u['login']}" if u.get("login") else "", link_label="Chaîne",
+                rarity=rrar[k], score=r["viewers"], attack=power(prv[k], rrar[k], k + "a"), defense=power(min(1, n / 5), rrar[k], k + "d")))
+
+        # ── Records de la chaîne : un nouveau record = une nouvelle carte (l'ancienne publiée reste en souvenir) ──
+        records = await _record_rows(cats if categories else [])
+        holders = {}
+        async with aiohttp.ClientSession() as s2:
+            holders = await _users_by_login(s2, [r["who"] for r in records if r.get("who")])
+        rec_refs = set()
+        for i, r in enumerate(records):
+            k = f"{r['key']}-{r['value']}"
+            rec_refs.add(k)
+            raw_who = "" if str(r.get("who") or "") in ("", "None") else str(r["who"])
+            u = holders.get(raw_who.lower()) or {}
+            who = u.get("display_name") or raw_who
+            when = fr_date(r["at"]) if r.get("at") else ""
+            sub = " · ".join(x for x in (who, when or r.get("game", "")) if x)
+            cards.append(dict(
+                type="record", ref=k, title=r["title"], subtitle=sub or channel_name,
+                image=r.get("box") or u.get("offline_image_url") or u.get("profile_image_url", "") or me.get("offline_image_url", ""),
+                avatar=u.get("profile_image_url", ""), info=[["Record", r["label"]], ["Le", when or "—"]],
+                flavor=(f"{r['label']} : le record de {channel_name}" + (f", signé {who}" if who else "") + (f" le {when}" if when else "")
+                        + (f" sur {r['game']}" if r.get("game") else "") + ".\nÀ battre !"),
+                rarity=r["rarity"], score=r["value"], attack=power(.85, r["rarity"], k + "a"), defense=power(.75, r["rarity"], k + "d")))
+
         # ── Viewers : followers qui ont déjà parlé ──
         cards += viewer_cards
 
@@ -836,8 +978,9 @@ async def sync_all() -> dict:
                     c["rarity"] = lr
                 counts[await _upsert(db, c)] += 1
             counts["removed"] = await _prune_viewers(db, {c["ref"] for c in viewer_cards})
+            counts["records_pruned"] = await _prune_records(db, rec_refs, {r["key"] for r in records})
         counts["clips"], counts["clippers"], counts["viewers"], counts["categories"], counts["partners"] = len(clips), len(by), len(viewer_cards), len(cats), len(partners)
-        counts["emotes"], counts["commandes"] = len(emotes), len(cmds)
+        counts["emotes"], counts["commandes"], counts["raids"], counts["records"] = len(emotes), len(cmds), len(raids), len(records)
         sync_state.update(counts=counts, last=datetime.now(timezone.utc).isoformat(), step="Terminé")
         logger.info(f"🃏 [TCG] Synchronisation : {counts}")
     except Exception as e:
