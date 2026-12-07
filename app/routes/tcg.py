@@ -268,11 +268,11 @@ async def admin_trade_cancel(trade_id: int):
 
 @public_router.get("/api/tcg/leaderboard")
 async def api_leaderboard():
-    """Top 10 des collectionneurs (public)."""
+    """Tous les collectionneurs, du meilleur score au moins bon (public)."""
     board = await B.leaderboard()
-    shown = await B.owners_with_showcase([x["owner_id"] for x in board[:10]])
+    shown = await B.owners_with_showcase([x["owner_id"] for x in board])
     return {"top": [{**{k: x[k] for k in ("rank", "name", "cards", "mythics", "series", "foils", "score")},
-                     **({"vid": x["owner_id"]} if x["owner_id"] in shown else {})} for x in board[:10]], "players": len(board),
+                     **({"vid": x["owner_id"]} if x["owner_id"] in shown else {})} for x in board], "players": len(board),
             "points": {"rarity": B.SCORE_RARITY, "foil": B.SCORE_FOIL, "series": B.SCORE_SERIES}}
 
 

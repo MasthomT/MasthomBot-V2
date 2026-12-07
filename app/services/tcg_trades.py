@@ -120,7 +120,7 @@ async def propose(from_id: str, to_name: str, give: list) -> dict:
             row = await (await db.execute("INSERT INTO tcg_trades (from_id, from_name, to_id, to_name, give, want) VALUES ($1, $2, $3, $4, $5, '{}') RETURNING id",
                                           (str(from_id), from_name, target["id"], target["name"], give))).fetchone()
     logger.info(f"🔁 [TCG] {from_name} propose {len(give)} carte(s) à {target['name']}.")
-    asyncio.create_task(_notify(f"🔁 @{target['name']}, {from_name} te propose un échange de cartes ! Réponds sur fel-x.icu/cartes (onglet Échanges)."))
+    asyncio.create_task(_notify(f"🔁 @{target['name']}, {from_name} te propose un échange de cartes ! Réponds sur fel-x.icu/boosters (onglet Échanges)."))
     return {"id": row["id"], "to": target["name"]}
 
 
@@ -140,7 +140,7 @@ async def respond(trade_id: int, user_id: str, want: list) -> dict:
             if await is_locked(db, want):
                 raise ValueError("Une de ces cartes est déjà dans un autre échange.")
             await db.execute("UPDATE tcg_trades SET want = $1, status = 'answered' WHERE id = $2", (want, t["id"]))
-    asyncio.create_task(_notify(f"🔁 @{t['from_name']}, {t['to_name']} a répondu à ta proposition d'échange : valide-la ou refuse sur fel-x.icu/cartes."))
+    asyncio.create_task(_notify(f"🔁 @{t['from_name']}, {t['to_name']} a répondu à ta proposition d'échange : valide-la ou refuse sur fel-x.icu/boosters."))
     return {"id": t["id"], "from": t["from_name"]}
 
 
@@ -190,7 +190,7 @@ async def accept(trade_id: int, user_id: str) -> dict:
     for uid in (t["from_id"], t["to_id"]):
         asyncio.create_task(check_series(uid))
     asyncio.create_task(_notify(f"🤝 Échange conclu entre @{t['from_name']} et @{t['to_name']} : {len(give)} carte{'s' if len(give) > 1 else ''} "
-                                f"contre {len(want)} ! ➜ fel-x.icu/cartes"))
+                                f"contre {len(want)} ! ➜ fel-x.icu/boosters"))
     return {"from": t["from_name"], "to": t["to_name"], "given": len(give), "received": len(want)}
 
 

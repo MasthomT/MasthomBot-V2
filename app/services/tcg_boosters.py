@@ -305,7 +305,7 @@ async def start_foil_hour(minutes: int | None = None, mult: int | None = None) -
     me = foil_hour["id"]
     logger.info(f"✨ [TCG] Heure brillante : ×{cfg['mult']} pendant {cfg['minutes']} min.")
     await _say(f"✨ HEURE BRILLANTE ! Pendant {cfg['minutes']} minutes, {cfg['mult']}× plus de chances d'avoir des cartes brillantes ✦ "
-               f"dans les boosters, les drops et les fusions. C'est le moment d'ouvrir vos boosters sur fel-x.icu/cartes !")
+               f"dans les boosters, les drops et les fusions. C'est le moment d'ouvrir vos boosters sur fel-x.icu/boosters !")
 
     async def _end():
         await asyncio.sleep(cfg["minutes"] * 60 + 1)
@@ -373,8 +373,8 @@ _just_won: dict = {}         # viewer → (moment, id du booster) : le dernier b
 def open_hint(cfg: dict) -> str:
     """Comment ouvrir un booster qu'on vient de gagner (phrase reprise dans les annonces du t'chat)."""
     w = int(cfg.get("open_window_sec") or 0)
-    return (f"Tape !{cfg['open_command']} dans les {w} s pour l'ouvrir en live, ou ouvre-le sur fel-x.icu/cartes." if w
-            else f"Ouvre-le sur fel-x.icu/cartes ou avec !{cfg['open_command']} pendant le live.")
+    return (f"Tape !{cfg['open_command']} dans les {w} s pour l'ouvrir en live, ou ouvre-le sur fel-x.icu/boosters." if w
+            else f"Ouvre-le sur fel-x.icu/boosters ou avec !{cfg['open_command']} pendant le live.")
 
 
 async def grant_booster(owner_id: str, owner_name: str, kind: str, source: str, count: int = 1) -> int:
@@ -604,7 +604,7 @@ async def check_series(owner_id: str):
             if kind:
                 await grant_booster(owner_id, name, kind, f"série {label}")
             logger.info(f"📒 [TCG] {name} complète la série {label}.")
-            await _say(f"📒 @{name} complète la série « {label} » du classeur Fel-X !" + (f" +1 {KINDS[kind]['name']} 🎁" if kind else "") + " ➜ fel-x.icu/cartes")
+            await _say(f"📒 @{name} complète la série « {label} » du classeur Fel-X !" + (f" +1 {KINDS[kind]['name']} 🎁" if kind else "") + " ➜ fel-x.icu/boosters")
     except Exception as e:
         logger.error(f"❌ [TCG] Séries de {owner_id} : {e}")
 
@@ -847,7 +847,7 @@ async def on_raid(raider_id: str, raider_name: str, viewers: int):
         await grant_hidden_cards(raider_id, raider_name, rest, f"raid de {viewers}")
         parts = ([f"{boosters} booster{'s' if boosters > 1 else ''}"] if boosters else []) + ([f"{rest} carte{'s' if rest > 1 else ''} à découvrir"] if rest else [])
         full = await get_config()
-        await _say(f"🃏 Merci pour le raid @{raider_name} ! Tu gagnes {' + '.join(parts)} du TCG Fel-X (fel-x.icu/cartes)."
+        await _say(f"🃏 Merci pour le raid @{raider_name} ! Tu gagnes {' + '.join(parts)} du TCG Fel-X (fel-x.icu/boosters)."
                    + (f" !{full['open_command']} dans les {full['open_window_sec']} s pour ouvrir un booster en live !" if boosters and full.get("open_window_sec") else ""))
     if cfg["viewer_cards"]:
         _raid.update(until=time.time() + cfg["window_min"] * 60, raider=raider_name, cards=cfg["viewer_cards"])
@@ -863,7 +863,7 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
             _raid_rewarded.add(uid)
             n = await grant_hidden_cards(uid, display, _raid["cards"], f"raid de {_raid['raider']}")
             if n:
-                await _say(f"🃏 Bienvenue @{display} ! Tu repars avec {n} cartes à découvrir sur fel-x.icu/cartes.")
+                await _say(f"🃏 Bienvenue @{display} ! Tu repars avec {n} cartes à découvrir sur fel-x.icu/boosters.")
     except Exception as e:
         logger.error(f"❌ [TCG] Cartes du raid : {e}")
     _seen_chatters.add(uid)
@@ -888,7 +888,7 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
         elif await _is_live() and time.time() - _info_last.get("open:" + uid, 0) > 60:
             _info_last["open:" + uid] = time.time()
             await _say(f"@{display} !{cfg['open_command']} marche dans les {w} s après avoir gagné un booster. "
-                       f"Tes boosters t'attendent sur fel-x.icu/cartes 🃏")
+                       f"Tes boosters t'attendent sur fel-x.icu/boosters 🃏")
         return True
     if word in INFO_COMMANDS:
         await say_status(uid, display)

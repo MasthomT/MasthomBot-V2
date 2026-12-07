@@ -189,7 +189,7 @@ async def auto_trophy_routine():
                             if bonus_xp > 0:
                                 msg += f" (+{bonus_xp} EXP)"
                             if booster_txt:
-                                msg += f" {booster_txt} à ouvrir sur fel-x.icu/cartes"
+                                msg += f" {booster_txt} à ouvrir sur fel-x.icu/boosters"
                             await channel.send(msg)
                     except Exception as e:
                         logger.error(f"❌ Erreur annonce chat Trophée : {e}")

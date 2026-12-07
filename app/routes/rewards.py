@@ -124,7 +124,7 @@ async def award_trophy_manual(request: Request, username: str = Form(...), troph
                 if trophy['reward_exp'] and trophy['reward_exp'] > 0:
                     msg += f" (+{trophy['reward_exp']} EXP)"
                 if booster_txt:
-                    msg += f" {booster_txt} à ouvrir sur fel-x.icu/cartes"
+                    msg += f" {booster_txt} à ouvrir sur fel-x.icu/boosters"
                 await channel.send(msg)
         except Exception as e:
             logger.error(f"❌ Erreur annonce chat trophée (Manuel) : {e}")
