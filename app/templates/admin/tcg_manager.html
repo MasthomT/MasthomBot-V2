@@ -290,7 +290,7 @@
     const FIELDS = [
         ['title', 'Titre'], ['subtitle', 'Sous-titre'], ['image', 'Image (URL)', 'img'], ['avatar', 'Avatar rond (URL)', 'img'],
         ['info0', 'Info 1 (libellé · valeur)', 'pair'], ['info1', 'Info 2 (libellé · valeur)', 'pair'],
-        ['flavor', 'Texte de la carte', 'area'], ['link', 'Lien (https://…)'], ['link_label', 'Texte du bouton du lien'], ['signature', 'Signature (1 of 1)'],
+        ['flavor', 'Texte de la carte', 'area'], ['link', 'Lien (https://…)'], ['link_label', 'Texte du bouton du lien'], ['media', 'Son de la carte (/static/… ou https://)'], ['signature', 'Signature (1 of 1)'],
         ['attack', 'Attaque', 'num'], ['defense', 'Défense', 'num'],
     ];
     function openCard(id) {
@@ -335,7 +335,7 @@
     }
     function preview() { $('preview').innerHTML = ''; $('preview').appendChild(TCG.render(cur, { width: 270 })); }
     async function save() {
-        const data = {}; ['rarity', 'status', 'title', 'subtitle', 'image', 'avatar', 'flavor', 'link', 'link_label', 'signature', 'attack', 'defense'].forEach(k => data[k] = cur[k]);
+        const data = {}; ['rarity', 'status', 'title', 'subtitle', 'image', 'avatar', 'media', 'flavor', 'link', 'link_label', 'signature', 'attack', 'defense'].forEach(k => data[k] = cur[k]);
         data.info = (cur.info || []).filter(p => p && (p[0] || p[1]));
         await send('PUT', '/admin/api/tcg/cards/' + cur.id, { data });
         await refreshCard(cur.id);

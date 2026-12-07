@@ -332,6 +332,8 @@ class MasthbotTwitch(ChatCommandsMixin, TimersMixin, commands.Bot):
 
         emotes_tag = message.tags.get('emotes')
         if emotes_tag:
+            from app.services import tcg_service as _tcg
+            asyncio.create_task(_tcg.count_emotes(emotes_tag))     # cartes Emote : combien de fois chaque emote passe
             emote_urls = []
             for emote_data in emotes_tag.split('/'):
                 try:

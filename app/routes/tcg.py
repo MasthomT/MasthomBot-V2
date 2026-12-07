@@ -18,7 +18,7 @@ public_router = APIRouter(tags=["tcg"])
 admin_router = APIRouter(tags=["tcg_admin"], dependencies=[Depends(require_admin)])
 UPLOAD_DIR = os.path.join("app", "static", "tcg", "uploads")
 PUBLIC_FIELDS = ("id", "type", "rarity", "title", "subtitle", "image", "avatar", "info", "flavor", "link", "link_label",
-                 "signature", "attack", "defense", "copies", "minted", "season", "published_at")
+                 "signature", "attack", "defense", "copies", "minted", "season", "published_at", "media")
 
 
 def _public(card: dict, extra: tuple = ()) -> dict:

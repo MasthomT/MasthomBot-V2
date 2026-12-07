@@ -10,7 +10,9 @@
     mythique:   { name: 'Mythique' },
     unique:     { name: '1 of 1' },
   };
-  const TYPES = { viewer: 'Viewer', moderateur: 'Modérateur', clip: 'Clip', clipper: 'Clipper', categorie: 'Catégorie', streamer: 'Streamer', moment: 'Moment' };
+  const TYPES = { viewer: 'Viewer', moderateur: 'Modérateur', clip: 'Clip', clipper: 'Clipper', categorie: 'Catégorie', streamer: 'Streamer', emote: 'Emote', commande: 'Commande', moment: 'Moment' };
+  // fichiers servis par le bot (/static/…) : sur fel-x.icu il faut l'adresse du bot, prise sur ce script
+  const BASE = (() => { try { return new URL(document.currentScript.src).origin; } catch (e) { return ''; } })();
   // une forme de gemme par rareté
   const GEM = {
     base: '<circle cx="12" cy="12" r="6.5"/>',
@@ -28,6 +30,8 @@
     clipper: '<circle cx="7" cy="17" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><circle cx="17" cy="17" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><path d="M9 14.5 L19 3 M15 14.5 L5 3" stroke="#fff" stroke-width="2" stroke-linecap="round"/>',
     categorie: '<path d="M7 7.5 H17 C19.8 7.5 21.5 10.5 21.5 14.5 C21.5 17.5 20 19 18.5 19 C17 19 16.2 17.5 15 16 H9 C7.8 17.5 7 19 5.5 19 C4 19 2.5 17.5 2.5 14.5 C2.5 10.5 4.2 7.5 7 7.5 Z"/><path d="M7.5 10.5 V14 M5.75 12.25 H9.25" stroke="#0c0d16" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="11.5" r="1.1" fill="#0c0d16"/><circle cx="17.8" cy="13.6" r="1.1" fill="#0c0d16"/>',
     streamer: '<path d="M3 17 L4.5 7 L9 11.5 L12 4.5 L15 11.5 L19.5 7 L21 17 Z"/><rect x="3" y="18.3" width="18" height="2.4" rx="1"/>',
+    emote: '<circle cx="12" cy="12" r="9.5"/><circle cx="8.8" cy="10" r="1.4" fill="#0c0d16"/><circle cx="15.2" cy="10" r="1.4" fill="#0c0d16"/><path d="M7.5 14 Q12 18.5 16.5 14" fill="none" stroke="#0c0d16" stroke-width="1.8" stroke-linecap="round"/>',
+    commande: '<path d="M3 9.5 H7 L12.5 5 V19 L7 14.5 H3 Z"/><path d="M16 8.5 Q18.5 12 16 15.5 M18.8 6 Q23 12 18.8 18" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>',
     moment: '<path d="M13.5 2 L5 13.5 H11 L9.5 22 L19 9.5 H13 Z"/>',
   };
   // petite icône du badge de type
@@ -38,6 +42,8 @@
     clipper: '<circle cx="6.5" cy="17.5" r="3.2" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="17.5" cy="17.5" r="3.2" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M8.6 15 L19 3 M15.4 15 L5 3" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
     categorie: '<path d="M7 7.5 H17 C19.8 7.5 21.5 10.5 21.5 14.5 C21.5 17.5 20 19 18.5 19 C17 19 16.2 17.5 15 16 H9 C7.8 17.5 7 19 5.5 19 C4 19 2.5 17.5 2.5 14.5 C2.5 10.5 4.2 7.5 7 7.5 Z"/>',
     streamer: '<path d="M3 17 L4.5 7 L9 11.5 L12 4.5 L15 11.5 L19.5 7 L21 17 Z"/>',
+    emote: '<circle cx="12" cy="12" r="9.5"/><circle cx="8.8" cy="10" r="1.5" fill="#0b0d16"/><circle cx="15.2" cy="10" r="1.5" fill="#0b0d16"/><path d="M7.5 14 Q12 18.5 16.5 14" fill="none" stroke="#0b0d16" stroke-width="2" stroke-linecap="round"/>',
+    commande: '<path d="M3 9.5 H7 L12.5 5 V19 L7 14.5 H3 Z"/><path d="M16 8.5 Q18.5 12 16 15.5 M18.8 6 Q23 12 18.8 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     moment: '<path d="M13.5 2 L5 13.5 H11 L9.5 22 L19 9.5 H13 Z"/>',
   };
   // illustration : chaque type a sa mise en scène pour qu'on ne les confonde pas
@@ -61,6 +67,17 @@
         + (img ? '<div class="box" style="background-image:url(' + img + ')"></div>'
                : '<div class="box ph"><svg viewBox="0 0 24 24" fill="#fff">' + PH.categorie + '</svg></div>');
     }
+    if (t === 'emote') {                   // l'emote en grand, posée sur un halo
+      return '<div class="pic emo"><i class="ring"></i>' + (img ? '<div class="emote" style="background-image:url(' + img + ')"></div>'
+        : '<div class="emote ph"><svg viewBox="0 0 24 24" fill="#fff">' + PH.emote + '</svg></div>') + '</div>';
+    }
+    if (t === 'commande') {                // table de mixage : égaliseur + bouton ▶ qui joue le son
+      const bars = Array.from({ length: 13 }, (_, i) => '<i style="--h:' + (22 + ((i * 37 + (card.title || '').length * 11) % 70)) + '%;--d:' + ((i % 5) * .12).toFixed(2) + 's"></i>').join('');
+      return '<div class="pic cmd">' + (img ? '<i class="bd" style="background-image:url(' + img + ')"></i>' : '')
+        + '<div class="eq">' + bars + '</div><span class="cmdname">' + esc(card.title) + '</span>'
+        + (card.media ? '<button class="snd" type="button" aria-label="Écouter le son"><svg viewBox="0 0 24 24" fill="currentColor"><path class="pl" d="M8 5 L19 12 L8 19 Z"/><path class="st" d="M7 6 H10.5 V18 H7 Z M13.5 6 H17 V18 H13.5 Z"/></svg></button>' : '')
+        + '</div>';
+    }
     if (t === 'viewer' || t === 'moderateur') {   // carte d'identité : portrait rond sur fond flouté
       return '<div class="pic id">' + (img ? '<i class="bd" style="background-image:url(' + img + ')"></i>' : '') + '</div>'
         + (img ? '<div class="portrait" style="background-image:url(' + img + ')"></div>'
@@ -74,7 +91,25 @@
   const SHIELD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 L20 6 V12 C20 16.5 16.5 19.8 12 21 C7.5 19.8 4 16.5 4 12 V6 Z"/></svg>';
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const url = (u) => (u && /^(https?:|\/|data:image\/)/.test(u)) ? u.replace(/["\\()]/g, encodeURIComponent) : '';
+  const url = (u) => (u && /^(https?:|\/|data:image\/)/.test(u)) ? (u.startsWith('/static/') ? BASE + u : u).replace(/["\\()]/g, encodeURIComponent) : '';
+  // un seul son à la fois, sur toutes les cartes de la page
+  let playing = null;
+  function sound(el, card) {
+    const btn = el.querySelector('.snd');
+    if (!btn || !card.media) return;
+    const src = card.media.startsWith('/static/') ? BASE + encodeURI(card.media) : card.media;
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation(); e.preventDefault();
+      if (playing && playing.el === el) { playing.audio.pause(); return; }
+      if (playing) playing.audio.pause();
+      const audio = new Audio(src); audio.volume = .6;
+      const stop = () => { el.classList.remove('playing'); if (playing && playing.audio === audio) playing = null; };
+      audio.addEventListener('pause', stop); audio.addEventListener('ended', stop); audio.addEventListener('error', stop);
+      playing = { el, audio }; el.classList.add('playing');
+      audio.play().catch(stop);
+    });
+    btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  }
 
   function render(card, opts) {
     opts = opts || {};
@@ -102,6 +137,7 @@
       + (r === 'unique' && card.signature ? '<div class="tcg-sig">' + esc(card.signature) + '</div>' : '')
       + '</div></div><div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' : '');
     if (opts.tilt !== false) tilt(el);
+    sound(el, card);
     return el;
   }
 

@@ -155,3 +155,11 @@ def test_recycle_all_keeps_foils():
 def test_clean_config_foil():
     cfg = B.clean_config({"foil": {"chance": 250, "mult": 0}}, B.DEFAULT_CONFIG)
     assert cfg["foil"] == {"chance": 100.0, "mult": 1}
+
+
+def test_emote_rarity_and_counts():
+    assert T.emote_rarity({"emote_type": "follower", "tier": "", "format": ["static"]}) == "commune"
+    assert T.emote_rarity({"emote_type": "subscriptions", "tier": "1000", "format": ["static", "animated"]}) == "rare"
+    assert T.emote_rarity({"emote_type": "subscriptions", "tier": "2000", "format": ["static"]}) == "epique"
+    assert T.emote_rarity({"emote_type": "subscriptions", "tier": "3000", "format": ["static", "animated"]}) == "legendaire"
+    assert T.emote_counts("25:0-4,12-16/1902:6-10") == {"25": 2, "1902": 1} and T.emote_counts("") == {}

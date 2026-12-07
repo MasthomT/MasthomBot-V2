@@ -35,7 +35,7 @@ RARITIES = [
 ]
 RARITY_KEYS = [r[0] for r in RARITIES]
 COPIES = {r[0]: r[2] for r in RARITIES}
-TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "moment"]
+TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "emote", "commande", "moment"]
 PEOPLE = ("viewer", "moderateur")   # cartes d'une personne du t'chat (un modo a une carte Modérateur)
 STATUSES = ["draft", "published", "proposed", "rejected", "retired"]
 # Part des cartes d'un type (du meilleur au moins bon) pour chaque rareté calculée.
@@ -96,6 +96,11 @@ async def ensure_tables():
                 UNIQUE (card_id, serial)
             )""")
         await db.execute("CREATE INDEX IF NOT EXISTS tcg_copies_owner ON tcg_copies (owner_id)")
+        # son / vidéo joué par la carte (cartes Commande)
+        await db.execute("ALTER TABLE tcg_cards ADD COLUMN IF NOT EXISTS media TEXT NOT NULL DEFAULT ''")
+        # combien de fois chaque emote de la chaîne passe dans le t'chat (compté depuis l'arrivée des cartes Emote)
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_emote_uses (emote_id TEXT PRIMARY KEY, uses INTEGER NOT NULL DEFAULT 0, "
+                         "updated_at TIMESTAMPTZ NOT NULL DEFAULT now())")
     _ready = True
 
 
@@ -178,6 +183,67 @@ def partner_rarities(followers: dict) -> dict:
         start = end
     for r in refs[start:]:
         out[r] = "commune"
+    return out
+
+
+# Emotes : selon ce qu'il faut pour pouvoir les utiliser (follow < sub T1 < T2 < T3), une animée monte d'un cran
+EMOTE_BASE = {"follower": "commune", "bitstier": "rare", "1000": "commune", "2000": "epique", "3000": "legendaire"}
+EMOTE_KIND = {"follower": "Follower", "bitstier": "Bits", "1000": "Sub tier 1", "2000": "Sub tier 2", "3000": "Sub tier 3"}
+
+
+def emote_rarity(emote: dict) -> str:
+    key = emote.get("tier") if emote.get("emote_type") == "subscriptions" else emote.get("emote_type")
+    r = EMOTE_BASE.get(key, "commune")
+    if "animated" in (emote.get("format") or []) and r in ("commune", "rare", "epique"):
+        r = RARITY_KEYS[RARITY_KEYS.index(r) + 1]
+    return r
+
+
+def emote_counts(tag: str) -> dict:
+    """Tag IRC « emotes » (id:0-4,6-10/id2:…) → {emote_id: utilisations dans le message}."""
+    out = {}
+    for part in (tag or "").split("/"):
+        eid, _, pos = part.partition(":")
+        if eid and pos:
+            out[eid] = out.get(eid, 0) + len(pos.split(","))
+    return out
+
+
+async def count_emotes(tag: str):
+    counts = emote_counts(tag)
+    if not counts:
+        return
+    try:
+        await ensure_tables()
+        async with get_db_connection() as db:
+            for eid, n in counts.items():
+                await db.execute("INSERT INTO tcg_emote_uses (emote_id, uses) VALUES ($1, $2) ON CONFLICT (emote_id) "
+                                 "DO UPDATE SET uses = tcg_emote_uses.uses + EXCLUDED.uses, updated_at = now()", (eid[:60], n))
+    except Exception as e:
+        logger.debug(f"[TCG] Comptage des emotes : {e}")
+
+
+# Commandes : les commandes du t'chat qui jouent un son à elles (le « ding » générique des commandes d'info ne compte pas)
+COMMAND_SOUND_SKIP = {"ding ding.mp3"}
+
+
+async def _command_rows() -> list:
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT c.name, c.response, c.use_count, c.category, c.created_at, c.vip_owner_twitch_id, v.username AS owner "
+                               "FROM custom_commands c LEFT JOIN viewers v ON v.twitch_id = c.vip_owner_twitch_id "
+                               "WHERE c.is_active AND NOT c.hide_from_list")
+        rows = [dict(r) for r in await cur.fetchall()]
+    out = []
+    for r in rows:
+        try:
+            resp = json.loads(r["response"] or "{}")
+        except Exception:
+            continue
+        sound = str(resp.get("sound") or "").strip() if isinstance(resp, dict) else ""
+        if not sound or sound.casefold() in COMMAND_SOUND_SKIP or "/" in sound or ".." in sound:
+            continue
+        text = re.sub(r"\bmastho2\w+", "", str(resp.get("text") or "")).replace("{username}", "toi").replace("{input}", "…")
+        out.append({**r, "sound": sound, "text": re.sub(r"\s+", " ", text).strip()})
     return out
 
 
@@ -581,15 +647,15 @@ async def _upsert(db, card: dict):
     if not row:
         await db.execute(
             "INSERT INTO tcg_cards (type, ref, title, subtitle, image, avatar, info, flavor, link, link_label, signature, "
-            "attack, defense, rarity, score) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)",
+            "attack, defense, rarity, score, media) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
             (card["type"], card["ref"], card["title"], card.get("subtitle", ""), card.get("image", ""), card.get("avatar", ""), info,
              card.get("flavor", ""), card.get("link", ""), card.get("link_label", ""), card.get("signature", ""),
-             card["attack"], card["defense"], card["rarity"], float(card.get("score", 0))))
+             card["attack"], card["defense"], card["rarity"], float(card.get("score", 0)), card.get("media", "")))
         return "new"
     if row["status"] != "draft":
         return "frozen"
-    sets = ["image = $1", "avatar = $2", "info = $3", "attack = $4", "defense = $5", "score = $6", "link = $7"]
-    vals = [card.get("image", ""), card.get("avatar", ""), info, card["attack"], card["defense"], float(card.get("score", 0)), card.get("link", "")]
+    sets = ["image = $1", "avatar = $2", "info = $3", "attack = $4", "defense = $5", "score = $6", "link = $7", "media = $8"]
+    vals = [card.get("image", ""), card.get("avatar", ""), info, card["attack"], card["defense"], float(card.get("score", 0)), card.get("link", ""), card.get("media", "")]
     if not row["rarity_locked"]:
         vals.append(card["rarity"]); sets.append(f"rarity = ${len(vals)}")
     if not row["edited"]:   # textes retouchés à la main : on ne les écrase pas
@@ -632,6 +698,12 @@ async def sync_all() -> dict:
             viewer_cards = await _viewer_cards(s, bid)
             sync_state["step"] = "Streamers partenaires…"
             partners = await _partner_streamers(s)
+            sync_state["step"] = "Emotes de la chaîne…"
+            try:
+                emotes = (await _get(s, "chat/emotes", [("broadcaster_id", bid)])).get("data", [])
+            except Exception as e:
+                logger.warning(f"⚠️ [TCG] Emotes indisponibles ({e}) : cartes Emote inchangées.")
+                emotes = []
             sync_state["step"] = "Catégories (heures de live)…"
             try:
                 categories = await _category_hours(s, me.get("login") or settings.TWITCH_CHANNEL.replace("#", ""))
@@ -692,6 +764,38 @@ async def sync_all() -> dict:
                 flavor=f"{fmt_int(h)} h de live sur la chaîne.\nEn moyenne {fmt_int(c['avg'])} viewers, record à {fmt_int(c['max'])}.",
                 rarity=r, score=c["hours"], attack=power(ph[k], r, k + "a"), defense=power(pa[k], r, k + "d")))
 
+        # ── Emotes de la chaîne ──
+        async with get_db_connection() as db:
+            uses = {r["emote_id"]: r["uses"] for r in await (await db.execute("SELECT emote_id, uses FROM tcg_emote_uses")).fetchall()}
+        eu = {e["id"]: uses.get(e["id"], 0) for e in emotes}
+        pu = percentiles(eu)
+        for e in emotes:
+            k, r = e["id"], emote_rarity(e)
+            kind = EMOTE_KIND.get(e.get("tier") if e.get("emote_type") == "subscriptions" else e.get("emote_type"), "Emote")
+            anim = "animated" in (e.get("format") or [])
+            name = e["name"][len("mastho2"):] if e["name"].startswith("mastho2") and len(e["name"]) > 7 else e["name"]
+            cards.append(dict(
+                type="emote", ref=k, title=name, subtitle=f"Emote {kind.lower()}" + (" · animée" if anim else ""),
+                image=f"https://static-cdn.jtvnw.net/emoticons/v2/{k}/{'animated' if anim else 'static'}/dark/3.0",
+                info=[["Accès", kind], ["Dans le t'chat", fmt_int(eu[k]) + " ×"]],
+                flavor=f"{e['name']}\n" + ("Réservée aux subs." if e.get("emote_type") == "subscriptions" else
+                                            "Débloquée avec les bits." if e.get("emote_type") == "bitstier" else "Pour tous les followers."),
+                rarity=r, score=eu[k], attack=power(pu[k], r, k + "a"), defense=power(.5 + (zlib.crc32(k.encode()) % 50) / 100, r, k + "d")))
+
+        # ── Commandes qui jouent un son ──
+        cmds = await _command_rows()
+        cu = {c["name"]: c["use_count"] or 0 for c in cmds}
+        crar, pc2 = crown(rank_rarities(cu), cu), percentiles(cu)
+        for c in cmds:
+            k, r = c["name"], crar[c["name"]]
+            vip = c["vip_owner_twitch_id"]
+            cards.append(dict(
+                type="commande", ref=k, title="!" + k, subtitle=(f"Le son perso de {c['owner']}" if vip and c["owner"] else "Commande son du t'chat"),
+                media="/static/commands/sounds/" + c["sound"],
+                avatar="", info=[["Utilisée", fmt_int(cu[k]) + " ×"], ["Rubrique", (c["category"] or "Sons")[:20]]],
+                flavor=(c["text"][:180] or f"Tape !{k} dans le t'chat pendant le live."),
+                rarity=r, score=cu[k], attack=power(pc2[k], r, k + "a"), defense=power(1 - pc2[k] * .5, r, k + "d")))
+
         # ── Viewers : followers qui ont déjà parlé ──
         cards += viewer_cards
 
@@ -733,6 +837,7 @@ async def sync_all() -> dict:
                 counts[await _upsert(db, c)] += 1
             counts["removed"] = await _prune_viewers(db, {c["ref"] for c in viewer_cards})
         counts["clips"], counts["clippers"], counts["viewers"], counts["categories"], counts["partners"] = len(clips), len(by), len(viewer_cards), len(cats), len(partners)
+        counts["emotes"], counts["commandes"] = len(emotes), len(cmds)
         sync_state.update(counts=counts, last=datetime.now(timezone.utc).isoformat(), step="Terminé")
         logger.info(f"🃏 [TCG] Synchronisation : {counts}")
     except Exception as e:
@@ -768,7 +873,7 @@ async def get_card(card_id: int) -> dict | None:
     return row_to_card(r) if r else None
 
 
-EDITABLE = {"title": str, "subtitle": str, "image": str, "avatar": str, "flavor": str, "link": str, "link_label": str,
+EDITABLE = {"title": str, "subtitle": str, "image": str, "avatar": str, "media": str, "flavor": str, "link": str, "link_label": str,
             "signature": str, "attack": int, "defense": int, "rarity": str, "status": str, "season": int}
 
 
@@ -796,6 +901,8 @@ async def update_card(card_id: int, data: dict) -> dict:
             raise ValueError("Statut inconnu.")
         if k in ("title", "subtitle", "flavor", "link_label") and v != card.get(k):
             sets.append("edited = TRUE")
+        if k == "media" and v and not (v.startswith("https://") or v.startswith("/static/")):
+            raise ValueError("Le son doit être une adresse https:// ou un fichier /static/…")
         if k == "link" and v and not v.startswith("https://"):
             raise ValueError("Le lien doit commencer par https://")
         vals.append(v); sets.append(f"{k} = ${len(vals)}")
