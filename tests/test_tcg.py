@@ -266,3 +266,34 @@ def test_delai_recuperation_recompenses():
                           "rewards": [{**r, "cooldown_sec": v} for r, v in zip(cur["rewards"], (0, "abc", 10**9))]}, cur)
     assert cfg["reward"]["cooldown_sec"] == 120 and cfg["reward"]["max_per_stream"] == 0
     assert [r["cooldown_sec"] for r in cfg["rewards"]] == [0, 600, 604800]      # « abc » garde la valeur par défaut, plafond 7 jours
+
+
+def test_heure_brillante_multiplie_les_chances(monkeypatch):
+    import asyncio
+    import time
+    from app.services import tcg_boosters as B
+    cfg = copy.deepcopy(B.DEFAULT_CONFIG)
+
+    async def fake_cfg():
+        return cfg
+    monkeypatch.setattr(B, "get_config", fake_cfg)
+    monkeypatch.setattr(B, "foil_hour", {"id": 0, "until": 0.0, "mult": 1, "minutes": 0})
+    assert asyncio.run(B.foil_chance()) == cfg["foil"]["chance"]
+    B.foil_hour.update(id=1, until=time.time() + 60, mult=2, minutes=15)
+    assert asyncio.run(B.foil_chance()) == cfg["foil"]["chance"] * 2
+    assert B.foil_hour_state()["active"] and 55 <= B.foil_hour_state()["left"] <= 60
+    B.foil_hour.update(until=time.time() - 1)                      # terminée : retour à la normale
+    assert asyncio.run(B.foil_chance()) == cfg["foil"]["chance"] and not B.foil_hour_state()["active"]
+    cfg["foil"]["chance"] = 80.0
+    B.foil_hour.update(until=time.time() + 60, mult=3)
+    assert asyncio.run(B.foil_chance()) == 100.0                   # jamais plus de 100 %
+    clean = B.clean_config({"foil_hour": {"minutes": 999, "mult": 1}}, copy.deepcopy(B.DEFAULT_CONFIG))
+    assert clean["foil_hour"] == {"minutes": 120, "mult": 2}
+
+
+def test_vitrine_trois_cartes_maximum():
+    import asyncio
+    import pytest
+    from app.services import tcg_boosters as B
+    with pytest.raises(ValueError):
+        asyncio.run(B.set_showcase("0", [1, 2, 3, 4]))

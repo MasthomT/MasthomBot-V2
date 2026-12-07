@@ -63,6 +63,8 @@ DEFAULT_CONFIG = {
                 "shop": [[30, "booster"], [100, "xl"]]},
     # exemplaire brillant : tiré au hasard à la création (toutes raretés sauf 1 of 1) ; recyclé, il rapporte « mult » fois plus d'éclats
     "foil": {"chance": 5.0, "mult": 3},
+    # heure brillante (lancée depuis l'admin) : chances de brillantes multipliées pendant quelques minutes
+    "foil_hour": {"minutes": 15, "mult": 2},
     # série du classeur complétée (toutes les cartes publiées d'une série) : un booster, une seule fois par série
     "series": {"kind": "premium", "min_cards": 5},      # une série ne compte qu'à partir de min_cards cartes publiées
     # fusion : N doubles d'une même carte (on garde toujours un exemplaire, les brillants ne partent pas) → une carte du même type, un cran plus rare
@@ -107,6 +109,9 @@ async def ensure_tables():
                          "completed_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (owner_id, series))")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_fusions (id SERIAL PRIMARY KEY, owner_id TEXT NOT NULL, owner_name TEXT NOT NULL DEFAULT '', "
                          "from_card INTEGER NOT NULL, used INTEGER NOT NULL, to_copy INTEGER, to_card INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+        # vitrine : jusqu'à 3 exemplaires choisis par le viewer, visibles par tous (le reste de la collection reste privé)
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_showcase (owner_id TEXT NOT NULL, slot SMALLINT NOT NULL, copy_id INTEGER NOT NULL, "
+                         "PRIMARY KEY (owner_id, slot))")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_talkers (live_id TEXT NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, "
                          "first_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (live_id, user_id))")
     _ready = True
@@ -195,6 +200,10 @@ def clean_config(new: dict, current: dict) -> dict:
         f = new["foil"]
         cfg["foil"] = {"chance": round(max(0.0, min(100.0, float(f.get("chance", cfg["foil"]["chance"]) or 0))), 2),
                        "mult": max(1, min(20, int(f.get("mult", cfg["foil"]["mult"]) or 1)))}
+    if isinstance(new.get("foil_hour"), dict):
+        fh = new["foil_hour"]
+        cfg["foil_hour"] = {"minutes": max(1, min(120, int(fh.get("minutes") or cfg["foil_hour"]["minutes"]))),
+                            "mult": max(2, min(10, int(fh.get("mult") or cfg["foil_hour"]["mult"])))}
     if isinstance(new.get("fusion"), dict):
         cfg["fusion"] = {"enabled": bool(new["fusion"].get("enabled")), "count": max(2, min(20, int(new["fusion"].get("count") or 5)))}
     if isinstance(new.get("series"), dict):
@@ -270,6 +279,51 @@ def _take(pool: dict, rarity: str, rng=random, used_types: set | None = None):
     return None
 
 
+# ─────────────────────────── heure brillante ───────────────────────────
+foil_hour = {"id": 0, "until": 0.0, "mult": 1, "minutes": 0}
+
+
+def foil_hour_state() -> dict:
+    left = max(0, round(foil_hour["until"] - time.time()))
+    return {"active": left > 0, "left": left, "mult": foil_hour["mult"] if left else 1, "minutes": foil_hour["minutes"], "id": foil_hour["id"]}
+
+
+async def foil_chance() -> float:
+    """Chance (en %) qu'un nouvel exemplaire soit brillant, heure brillante comprise."""
+    base = float((await get_config())["foil"]["chance"])
+    st = foil_hour_state()
+    return min(100.0, base * st["mult"]) if st["active"] else base
+
+
+async def start_foil_hour(minutes: int | None = None, mult: int | None = None) -> dict:
+    """Lance l'heure brillante ; minutes / mult (depuis l'admin) sont aussi enregistrés comme nouveaux réglages."""
+    if minutes or mult:
+        full = await get_config()
+        await save_config(clean_config({"foil_hour": {"minutes": minutes or full["foil_hour"]["minutes"], "mult": mult or full["foil_hour"]["mult"]}}, full))
+    cfg = (await get_config())["foil_hour"]
+    foil_hour.update(id=foil_hour["id"] + 1, until=time.time() + cfg["minutes"] * 60, mult=cfg["mult"], minutes=cfg["minutes"])
+    me = foil_hour["id"]
+    logger.info(f"✨ [TCG] Heure brillante : ×{cfg['mult']} pendant {cfg['minutes']} min.")
+    await _say(f"✨ HEURE BRILLANTE ! Pendant {cfg['minutes']} minutes, {cfg['mult']}× plus de chances d'avoir des cartes brillantes ✦ "
+               f"dans les boosters, les drops et les fusions. C'est le moment d'ouvrir vos boosters sur fel-x.icu/cartes !")
+
+    async def _end():
+        await asyncio.sleep(cfg["minutes"] * 60 + 1)
+        if foil_hour["id"] == me and not foil_hour_state()["active"]:
+            await _say("✨ L'heure brillante est terminée ! Les brillantes reprennent leur rareté habituelle.")
+    asyncio.create_task(_end())
+    return foil_hour_state()
+
+
+async def stop_foil_hour() -> dict:
+    was = foil_hour_state()["active"]
+    foil_hour.update(id=foil_hour["id"] + 1, until=0.0, mult=1)
+    if was:
+        logger.info("✨ [TCG] Heure brillante arrêtée.")
+        await _say("✨ L'heure brillante est terminée ! Les brillantes reprennent leur rareté habituelle.")
+    return foil_hour_state()
+
+
 def roll_foil(rarity: str, chance: float, rng=random) -> bool:
     """Exemplaire brillant ? (la 1 of 1 est déjà unique : jamais brillante)"""
     return rarity != "unique" and chance > 0 and rng.random() * 100 < chance
@@ -287,7 +341,7 @@ async def _mint(db, card_id: int, owner_id: str, owner_name: str, source: str, r
 
 async def draw_cards(owner_id: str, owner_name: str, minimums: list, source: str, revealed: bool) -> list:
     """Tire une carte par rareté minimale et crée les exemplaires. Renvoie les copy_id."""
-    foil = (await get_config())["foil"]["chance"]
+    foil = await foil_chance()
     async with _lock:
         async with get_db_connection() as db:
             pool = await _pool(db)
@@ -487,7 +541,7 @@ async def fuse(owner_id: str, card_id: int) -> dict:
             new_card = random.choices([c[0] for c in cands], weights=[c[1] * (c[3] if len(c) > 3 else 1) for c in cands])[0]
             name = rows[0]["owner_name"]
             await db.execute("DELETE FROM tcg_copies WHERE id = ANY($1::int[]) AND owner_id = $2", (victims, uid))
-            foil = (await get_config())["foil"]["chance"]
+            foil = await foil_chance()
             copy_id = await _mint(db, new_card, uid, name, "fusion", True, foil)
             await db.execute("INSERT INTO tcg_fusions (owner_id, owner_name, from_card, used, to_copy, to_card) VALUES ($1, $2, $3, $4, $5, $6)",
                              (uid, name, card["id"], len(victims), copy_id, new_card))
@@ -553,6 +607,53 @@ async def check_series(owner_id: str):
             await _say(f"📒 @{name} complète la série « {label} » du classeur Fel-X !" + (f" +1 {KINDS[kind]['name']} 🎁" if kind else "") + " ➜ fel-x.icu/cartes")
     except Exception as e:
         logger.error(f"❌ [TCG] Séries de {owner_id} : {e}")
+
+
+# ─────────────────────────── vitrine ───────────────────────────
+SHOWCASE_MAX = 3
+
+
+async def showcase_ids(owner_id: str) -> list:
+    """Exemplaires en vitrine, dans l'ordre, encore possédés (un exemplaire échangé ou recyclé disparaît tout seul)."""
+    await ensure_tables()
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT s.copy_id FROM tcg_showcase s JOIN tcg_copies k ON k.id = s.copy_id AND k.owner_id = s.owner_id "
+                               "JOIN tcg_cards c ON c.id = k.card_id WHERE s.owner_id = $1 AND k.revealed IS NOT FALSE AND c.status = 'published' "
+                               "ORDER BY s.slot", (str(owner_id),))
+        return [r["copy_id"] for r in await cur.fetchall()]
+
+
+async def showcase(owner_id: str) -> list:
+    ids = await showcase_ids(owner_id)
+    by = {c["copy_id"]: c for c in (await copies_by_id(ids) if ids else [])}
+    return [by[i] for i in ids if i in by]
+
+
+async def set_showcase(owner_id: str, copy_ids: list) -> list:
+    ids = list(dict.fromkeys(int(x) for x in copy_ids))
+    if len(ids) > SHOWCASE_MAX:
+        raise ValueError(f"Ta vitrine peut contenir {SHOWCASE_MAX} cartes au maximum.")
+    await ensure_tables()
+    async with get_db_connection() as db:
+        if ids:
+            cur = await db.execute("SELECT k.id FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id WHERE k.id = ANY($1::int[]) "
+                                   "AND k.owner_id = $2 AND k.revealed IS NOT FALSE AND c.status = 'published'", (ids, str(owner_id)))
+            if len(await cur.fetchall()) != len(ids):
+                raise ValueError("Une de ces cartes n'est pas (ou plus) dans ta collection.")
+        await db.execute("DELETE FROM tcg_showcase WHERE owner_id = $1", (str(owner_id),))
+        for slot, cid in enumerate(ids, 1):
+            await db.execute("INSERT INTO tcg_showcase (owner_id, slot, copy_id) VALUES ($1, $2, $3)", (str(owner_id), slot, cid))
+    return ids
+
+
+async def owners_with_showcase(owner_ids: list) -> set:
+    if not owner_ids:
+        return set()
+    await ensure_tables()
+    async with get_db_connection() as db:
+        cur = await db.execute("SELECT DISTINCT s.owner_id FROM tcg_showcase s JOIN tcg_copies k ON k.id = s.copy_id AND k.owner_id = s.owner_id "
+                               "WHERE s.owner_id = ANY($1::text[])", ([str(x) for x in owner_ids],))
+        return {r["owner_id"] for r in await cur.fetchall()}
 
 
 async def history(limit: int = 100) -> list:
@@ -1119,7 +1220,7 @@ async def catch_drop(user_id: str, display: str):
     if not d or d["winner"] or time.time() > d["until"] or d.get("test"):
         return
     d["winner"] = display          # réservé tout de suite : un seul gagnant même si plusieurs tapent en même temps
-    foil = (await get_config())["foil"]["chance"]
+    foil = await foil_chance()
     try:
         async with _lock:
             async with get_db_connection() as db:
@@ -1234,7 +1335,8 @@ def overlay_state() -> dict:
                 "card": {**d["card"], "foil": bool(d.get("foil"))} if d["winner"] else None}
     return {"drop": drop, "opening": op and {k: op[k] for k in ("id", "booster", "owner", "cards")},
             "show": sh and {"id": sh["id"], "owner": sh["owner"], "card": sh["card"], "left": max(0, round(sh["until"] - now))},
-            "giveaway": (lambda gs: gs if gs and not gs.get("over") else None)(giveaway_state())}
+            "giveaway": (lambda gs: gs if gs and not gs.get("over") else None)(giveaway_state()),
+            "foil_hour": (lambda fh: fh if fh["active"] else None)(foil_hour_state())}
 
 
 async def drop_routine():

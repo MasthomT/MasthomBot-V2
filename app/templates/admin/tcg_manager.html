@@ -187,6 +187,19 @@
                         <div><label class="lbl">Chance d'une brillante (%)</label><input type="number" min="0" max="100" step="0.1" class="inp" data-c="foil.chance"></div>
                         <div><label class="lbl">Éclats ×N quand on recycle une brillante</label><input type="number" min="1" max="20" class="inp" data-c="foil.mult"></div>
                     </div>
+                    <div class="border-t border-slate-800 pt-3 space-y-2">
+                        <h4 class="font-black text-white text-sm">✨ Heure brillante</h4>
+                        <p class="text-[11px] text-slate-500">Pendant quelques minutes, les chances de brillantes sont multipliées (boosters, drops, fusions). Annonce dans le t'chat au début et à la fin, et bandeau sur l'overlay TCG.</p>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div><label class="lbl">Durée (minutes)</label><input type="number" min="1" max="120" class="inp" data-c="foil_hour.minutes" id="fhMin"></div>
+                            <div><label class="lbl">Chances multipliées par</label><input type="number" min="2" max="10" class="inp" data-c="foil_hour.mult" id="fhMult"></div>
+                        </div>
+                        <div class="flex items-center gap-3 flex-wrap">
+                            <button class="btn" id="btnFoilHour"><i class="fas fa-wand-magic-sparkles mr-1"></i>Lancer l'heure brillante</button>
+                            <button class="btn hidden" id="btnFoilStop"><i class="fas fa-stop mr-1"></i>Arrêter</button>
+                            <span id="fhState" class="text-xs text-slate-400"></span>
+                        </div>
+                    </div>
                 </div>
                 <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-people-arrows text-emerald-300 mr-1"></i>Raids</h3>
@@ -541,6 +554,22 @@
         await loadGain();
         alert('Réglages enregistrés.' + (j.twitch ? '\nTwitch : ' + j.twitch.message : ''));
     };
+    // ── heure brillante ──
+    let fh = { active: false, left: 0 }, fhAt = 0;
+    function fhShow() {
+        const left = Math.max(0, fh.left - Math.round((Date.now() - fhAt) / 1000));
+        const on = fh.active && left > 0;
+        $('fhState').innerHTML = on ? '<b class="text-pink-300">En cours</b> : ×' + fh.mult + ', encore ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') : 'Pas en cours.';
+        $('btnFoilStop').classList.toggle('hidden', !on);
+        $('btnFoilHour').innerHTML = '<i class="fas fa-wand-magic-sparkles mr-1"></i>' + (on ? 'Relancer (repart à zéro)' : "Lancer l'heure brillante");
+    }
+    async function fhLoad() { fh = await api('/admin/api/tcg/foil-hour'); fhAt = Date.now(); fhShow(); }
+    $('btnFoilHour').onclick = async () => {
+        if (!confirm("Lancer l'heure brillante maintenant ? Une annonce part dans le t'chat.")) return;
+        fh = await send('POST', '/admin/api/tcg/foil-hour/start', { minutes: +$('fhMin').value || null, mult: +$('fhMult').value || null }); fhAt = Date.now(); fhShow();
+    };
+    $('btnFoilStop').onclick = async () => { fh = await send('POST', '/admin/api/tcg/foil-hour/stop'); fhAt = Date.now(); fhShow(); };
+    setInterval(fhShow, 1000); setInterval(() => { if (!document.hidden) fhLoad().catch(() => {}); }, 15000); fhLoad().catch(() => {});
     $('btnTestOv').onclick = async () => { await send('POST', '/admin/api/tcg/test-overlay'); alert("Démo lancée sur l'overlay (environ 30 s) : drop en haut à droite, ouverture d'un booster au centre, puis une carte montrée à gauche. Rien n'est donné à personne."); };
     $('btnDrop').onclick = async () => { const j = await send('POST', '/admin/api/tcg/drop'); alert('Drop lancé : « ' + j.card + ' » (' + j.rarity + ').'); };
     // ── giveaway ──

@@ -198,7 +198,8 @@ async def api_me(identity: ViewerIdentity = Depends(require_viewer)):
     rc = full["recycle"]
     return {"boosters": await B.list_boosters(identity.user_id), "hidden": await B.hidden_cards(identity.user_id),
             "kinds": {k: v["name"] for k, v in B.KINDS.items()}, "live": await B._is_live(), "show_rarities": list(B.SHOW_RARITIES),
-            "fusion": full["fusion"],
+            "fusion": full["fusion"], "foil_hour": B.foil_hour_state(), "showcase": await B.showcase_ids(identity.user_id),
+            "showcase_max": B.SHOWCASE_MAX,
             "recycle": {"enabled": rc["enabled"], "values": rc["shards"], "shards": await B.get_shards(identity.user_id), "foil_mult": full["foil"]["mult"],
                         "shop": [{"cost": a, "kind": b, "name": B.KINDS[b]["name"]} for a, b in rc["shop"]]}}
 
@@ -269,7 +270,9 @@ async def admin_trade_cancel(trade_id: int):
 async def api_leaderboard():
     """Top 10 des collectionneurs (public)."""
     board = await B.leaderboard()
-    return {"top": [{k: x[k] for k in ("rank", "name", "cards", "mythics", "series", "foils", "score")} for x in board[:10]], "players": len(board),
+    shown = await B.owners_with_showcase([x["owner_id"] for x in board[:10]])
+    return {"top": [{**{k: x[k] for k in ("rank", "name", "cards", "mythics", "series", "foils", "score")},
+                     **({"vid": x["owner_id"]} if x["owner_id"] in shown else {})} for x in board[:10]], "players": len(board),
             "points": {"rarity": B.SCORE_RARITY, "foil": B.SCORE_FOIL, "series": B.SCORE_SERIES}}
 
 
@@ -549,3 +552,45 @@ async def api_share_pull(copies: str, kind: str = "booster", identity: ViewerIde
         logger.exception("TCG : image à partager impossible")
         raise HTTPException(503, "Image impossible pour le moment, réessaie dans un instant.")
     return _png(png, "tirage " + name)
+
+
+# ─────────────── vitrine : 3 cartes choisies par le viewer, visibles par tous ───────────────
+class ShowcasePayload(BaseModel):
+    copies: list[int]
+
+
+@public_router.post("/api/tcg/showcase")
+async def api_set_showcase(body: ShowcasePayload, identity: ViewerIdentity = Depends(require_viewer)):
+    try:
+        return {"showcase": await B.set_showcase(identity.user_id, body.copies)}
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.get("/api/tcg/showcase/{owner_id}")
+async def api_showcase(owner_id: str):
+    """La vitrine d'un viewer (public) : seulement les cartes qu'il a choisi de montrer."""
+    cards = await B.showcase(owner_id)
+    return {"name": cards[0].get("owner_name") or cards[0].get("owner") if cards else "",
+            "cards": [_public(c, ("serial", "owner", "foil")) for c in cards]}
+
+
+# ─────────────── heure brillante (admin) ───────────────
+@admin_router.get("/admin/api/tcg/foil-hour")
+async def admin_foil_hour():
+    return B.foil_hour_state()
+
+
+class FoilHourPayload(BaseModel):
+    minutes: int | None = None
+    mult: int | None = None
+
+
+@admin_router.post("/admin/api/tcg/foil-hour/start")
+async def admin_foil_hour_start(body: FoilHourPayload | None = None):
+    return await B.start_foil_hour(body.minutes if body else None, body.mult if body else None)
+
+
+@admin_router.post("/admin/api/tcg/foil-hour/stop")
+async def admin_foil_hour_stop():
+    return await B.stop_foil_hour()

@@ -48,12 +48,34 @@
   #gw .tx small b { color: #fff; }
   #gw .clock { font-family: 'JetBrains Mono', monospace; font-size: 40px; font-weight: 600; color: #fff; min-width: 120px; text-align: center; }
   #gw.win .clock { display: none; }
+  /* heure brillante : grande annonce au centre, puis un petit compteur en haut à gauche */
+  #fhBig { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%) scale(.6); opacity: 0; visibility: hidden; text-align: center;
+           transition: transform .7s cubic-bezier(.2,.9,.3,1.3), opacity .5s, visibility 0s linear .7s; }
+  #fhBig.on { transform: translate(-50%, -50%) scale(1); opacity: 1; visibility: visible; transition: transform .7s cubic-bezier(.2,.9,.3,1.3), opacity .5s, visibility 0s; }
+  #fhBig .t { font-weight: 800; font-size: 96px; line-height: 1; letter-spacing: 2px; white-space: nowrap;
+              background: linear-gradient(90deg, #ff7ad9, #ffd25a, #7dffa8, #5cd2ff, #b88cff, #ff7ad9); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+              filter: drop-shadow(0 6px 22px #000c) drop-shadow(0 0 24px #ffffff55); animation: fhShine 2.4s linear infinite; }
+  #fhBig .s { margin-top: 18px; display: inline-block; font-weight: 700; font-size: 32px; padding: 10px 28px; border-radius: 16px; background: #0b0d16e6;
+              box-shadow: 0 0 0 2px #ffd25a, 0 10px 30px #000a; }
+  #fhBig .s b { color: #ffd25a; }
+  @keyframes fhShine { to { background-position: -200% 0; } }
+  #fhBig .sp { position: absolute; width: 22px; height: 22px; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M12 0 C12.8 8 16 11.2 24 12 C16 12.8 12.8 16 12 24 C11.2 16 8 12.8 0 12 C8 11.2 11.2 8 12 0Z'/%3E%3C/svg%3E");
+               filter: drop-shadow(0 0 8px #fff) drop-shadow(0 0 16px #ffd25a); animation: fhTw 1.6s ease-in-out infinite; }
+  @keyframes fhTw { 0%, 100% { transform: scale(.2) rotate(0); opacity: 0; } 50% { transform: scale(1.3) rotate(45deg); opacity: 1; } }
+  #fhPill { position: absolute; left: 36px; top: 30px; display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-radius: 999px; background: #0b0d16e6;
+            box-shadow: 0 0 0 2px #ffd25a, 0 0 26px #ffd25a55, 0 10px 30px #000a; font-weight: 800; font-size: 24px; white-space: nowrap;
+            transform: translateY(-220%); transition: transform .7s cubic-bezier(.2,.9,.3,1.15); }
+  #fhPill.on { transform: none; }
+  #fhPill b { color: #ffd25a; }
+  #fhPill .clock { font-family: 'JetBrains Mono', monospace; font-weight: 600; color: #fff; }
 </style>
 </head>
 <body>
 <div id="drop"><div class="halo"></div><div class="slot"></div><div class="banner"></div></div>
 <div id="gw"><div class="pk"></div><div class="tx"></div><div class="clock"></div></div>
 <div id="show"><div class="halo"></div><div class="banner"></div><div class="slot"></div></div>
+<div id="fhBig"><div class="t">✦ HEURE BRILLANTE ✦</div><div class="s"></div></div>
+<div id="fhPill"><span>✨ Heure brillante <b></b></span><span class="clock"></span></div>
 <div id="open"><div class="veil"></div><div class="banner"></div><div class="packz"></div><div class="hand"></div></div>
 <script src="/static/tcg/tcg-card.js"></script>
 <script>
@@ -145,10 +167,30 @@
                                       : '🎁 Giveaway terminé<small>Aucun participant cette fois…</small>';
     }
   }
+  // ── heure brillante ──
+  let fhId = null, fhBigTimer = null;
+  function showFoilHour(f) {
+    const big = $('#fhBig'), pill = $('#fhPill');
+    if (!f) { pill.classList.remove('on'); big.classList.remove('on'); fhId = null; return; }
+    if (f.id !== fhId) {
+      fhId = f.id;
+      big.querySelector('.s').innerHTML = '<b>' + f.mult + '× plus</b> de cartes brillantes pendant <b>' + f.minutes + ' minutes</b> !';
+      big.querySelectorAll('.sp').forEach(x => x.remove());
+      for (let i = 0; i < 14; i++) {              // petites étoiles autour du titre
+        const sp = document.createElement('i'); sp.className = 'sp';
+        sp.style.left = (Math.random() * 110 - 5) + '%'; sp.style.top = (Math.random() * 140 - 20) + '%';
+        sp.style.animationDelay = (Math.random() * 1.6) + 's'; big.appendChild(sp);
+      }
+      big.classList.add('on'); clearTimeout(fhBigTimer); fhBigTimer = setTimeout(() => big.classList.remove('on'), 7000);
+    }
+    pill.querySelector('b').textContent = '×' + f.mult;
+    pill.querySelector('.clock').textContent = Math.floor(f.left / 60) + ':' + String(f.left % 60).padStart(2, '0');
+    pill.classList.toggle('on', !big.classList.contains('on'));
+  }
   async function poll() {
     try {
       const s = await fetch('/api/tcg/overlay?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json());
-      showDrop(s.drop); showOpening(s.opening); showCard(s.show); showGiveaway(s.giveaway);
+      showDrop(s.drop); showOpening(s.opening); showCard(s.show); showGiveaway(s.giveaway); showFoilHour(s.foil_hour);
     } catch (e) {}
   }
   poll(); setInterval(poll, 1000);
