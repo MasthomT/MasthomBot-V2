@@ -231,7 +231,7 @@ async def _command_rows() -> list:
     async with get_db_connection() as db:
         cur = await db.execute("SELECT c.name, c.response, c.use_count, c.category, c.created_at, c.vip_owner_twitch_id, v.username AS owner "
                                "FROM custom_commands c LEFT JOIN viewers v ON v.twitch_id = c.vip_owner_twitch_id "
-                               "WHERE c.is_active AND NOT c.hide_from_list")
+                               "WHERE c.is_active AND NOT c.hide_from_list AND c.vip_owner_twitch_id IS NULL")     # pas les sons perso des viewers
         rows = [dict(r) for r in await cur.fetchall()]
     out = []
     for r in rows:
