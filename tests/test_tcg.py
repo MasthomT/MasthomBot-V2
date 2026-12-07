@@ -247,3 +247,13 @@ def test_recompenses_en_plus_et_delai_ouvrir():
     assert cfg["open_window_sec"] == 600
     assert "dans les 30 s" in B.open_hint({"open_command": "ouvrir", "open_window_sec": 30})
     assert "pendant le live" in B.open_hint({"open_command": "ouvrir", "open_window_sec": 0})
+
+
+def test_delai_recuperation_recompenses():
+    from app.services import tcg_boosters as B
+    import json
+    cur = json.loads(json.dumps(B.DEFAULT_CONFIG))
+    cfg = B.clean_config({"reward": {**cur["reward"], "cooldown_sec": "120", "max_per_stream": -3},
+                          "rewards": [{**r, "cooldown_sec": v} for r, v in zip(cur["rewards"], (0, "abc", 10**9))]}, cur)
+    assert cfg["reward"]["cooldown_sec"] == 120 and cfg["reward"]["max_per_stream"] == 0
+    assert [r["cooldown_sec"] for r in cfg["rewards"]] == [0, 600, 604800]      # « abc » garde la valeur par défaut, plafond 7 jours

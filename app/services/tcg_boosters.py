@@ -38,15 +38,15 @@ ORDER = T.RARITY_KEYS                      # base → unique
 CHANCE = {r[0]: r[3] for r in T.RARITIES}
 
 DEFAULT_CONFIG = {
-    "reward": {"enabled": False, "reward_id": "", "title": "Ouvrir un booster Fel-X", "cost": 2000, "kind": "booster",
+    "reward": {"enabled": False, "reward_id": "", "title": "Ouvrir un booster Fel-X", "cost": 2000, "kind": "booster", "cooldown_sec": 60, "max_per_stream": 0,
                "prompt": "Un booster de 5 cartes du TCG Fel-X par live ! Ouvre-le sur fel-x.icu ou avec !ouvrir pendant le live."},
     # récompenses de points de chaîne en plus : des boosters plus rares, plus chers (limite par live et par viewer gérée par Twitch, 0 = sans limite)
     "rewards": [
-        {"enabled": False, "reward_id": "", "title": "Booster XL Fel-X", "cost": 3000, "kind": "xl", "per_stream": 1,
+        {"enabled": False, "reward_id": "", "title": "Booster XL Fel-X", "cost": 5000, "kind": "xl", "per_stream": 1, "cooldown_sec": 300, "max_per_stream": 0,
          "prompt": "Un Booster XL du TCG Fel-X : une carte Rare minimum garantie !"},
-        {"enabled": False, "reward_id": "", "title": "Booster Premium Fel-X", "cost": 7500, "kind": "premium", "per_stream": 1,
+        {"enabled": False, "reward_id": "", "title": "Booster Premium Fel-X", "cost": 10000, "kind": "premium", "per_stream": 1, "cooldown_sec": 600, "max_per_stream": 5,
          "prompt": "Un Booster Premium du TCG Fel-X : une carte Épique minimum garantie !"},
-        {"enabled": False, "reward_id": "", "title": "Booster Deluxe Fel-X", "cost": 15000, "kind": "deluxe", "per_stream": 1,
+        {"enabled": False, "reward_id": "", "title": "Booster Deluxe Fel-X", "cost": 25000, "kind": "deluxe", "per_stream": 1, "cooldown_sec": 900, "max_per_stream": 2,
          "prompt": "Un Booster Deluxe du TCG Fel-X : une Épique et une Rare minimum garanties !"},
     ],
     "podium": {"1": "premium", "2": "xl", "3": "booster"},
@@ -129,6 +129,14 @@ async def get_config() -> dict:
     return cfg
 
 
+def _cooldown(value, default) -> int:
+    """Délai de récupération global d'une récompense, en secondes (0 = aucun ; Twitch accepte jusqu'à 7 jours)."""
+    try:
+        return max(0, min(604_800, int(value)))
+    except (TypeError, ValueError):
+        return int(default or 0)
+
+
 def clean_config(new: dict, current: dict) -> dict:
     cfg = json.loads(json.dumps(current))
     kind = lambda v: v if v in KINDS else ""          # "" = rien
@@ -137,7 +145,9 @@ def clean_config(new: dict, current: dict) -> dict:
         cfg["reward"].update({
             "enabled": bool(r.get("enabled")), "kind": kind(r.get("kind")) or "booster",
             "title": str(r.get("title") or cfg["reward"]["title"]).strip()[:45],
-            "cost": max(1, min(1_000_000, int(r.get("cost") or 1))), "prompt": str(r.get("prompt") or "").strip()[:200]})
+            "cost": max(1, min(1_000_000, int(r.get("cost") or 1))), "prompt": str(r.get("prompt") or "").strip()[:200],
+            "cooldown_sec": _cooldown(r.get("cooldown_sec"), cfg["reward"].get("cooldown_sec", 60)),
+            "max_per_stream": max(0, min(1000, int(r.get("max_per_stream") or 0)))})
     if isinstance(new.get("rewards"), list):
         old = cfg.get("rewards") or DEFAULT_CONFIG["rewards"]
         out = []
@@ -149,7 +159,9 @@ def clean_config(new: dict, current: dict) -> dict:
                         "title": str(r.get("title") or base["title"]).strip()[:45], "kind": kind(r.get("kind")) or base["kind"],
                         "cost": max(1, min(1_000_000, int(r.get("cost") or base["cost"]))),
                         "per_stream": max(0, min(100, int(r.get("per_stream") if r.get("per_stream") not in (None, "") else base["per_stream"]))),
-                        "prompt": str(r.get("prompt") or "").strip()[:200]})
+                        "prompt": str(r.get("prompt") or "").strip()[:200],
+                        "cooldown_sec": _cooldown(r.get("cooldown_sec"), base.get("cooldown_sec", 0)),
+                        "max_per_stream": max(0, min(1000, int(r.get("max_per_stream") or 0)))})
         cfg["rewards"] = out
     if "open_window_sec" in new:
         cfg["open_window_sec"] = max(0, min(600, int(new.get("open_window_sec") or 0)))
@@ -985,6 +997,13 @@ async def _push_one(cfg: dict, per_stream: int, color: str) -> tuple:
             "background_color": color, "is_max_per_user_per_stream_enabled": per_stream > 0, "should_redemptions_skip_request_queue": False}
     if per_stream > 0:
         body["max_per_user_per_stream"] = per_stream
+    cd, mx = int(cfg.get("cooldown_sec") or 0), int(cfg.get("max_per_stream") or 0)
+    body["is_global_cooldown_enabled"] = cd > 0          # pas de rafale d'échanges (ni d'annonces) d'affilée
+    if cd > 0:
+        body["global_cooldown_seconds"] = cd
+    body["is_max_per_stream_enabled"] = mx > 0           # nombre total d'échanges par live, tous viewers confondus
+    if mx > 0:
+        body["max_per_stream"] = mx
     status, data = 0, {}
     if cfg.get("reward_id"):
         status, data = await P._helix("PATCH", "/channel_points/custom_rewards", {"broadcaster_id": broadcaster, "id": cfg["reward_id"]}, body)

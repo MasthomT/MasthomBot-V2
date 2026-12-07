@@ -92,12 +92,14 @@
                         <div><label class="lbl">Prix (points)</label><input class="inp" type="number" min="1" data-c="reward.cost"></div>
                         <div><label class="lbl">Booster donné</label><select class="inp kind" data-c="reward.kind"></select></div>
                         <div class="col-span-2"><label class="lbl">Description</label><input class="inp" data-c="reward.prompt" maxlength="200"></div>
+                        <div><label class="lbl">Délai de récupération (s)</label><input class="inp" type="number" min="0" data-c="reward.cooldown_sec" title="Temps entre deux échanges, tous viewers confondus (anti-spam). 0 = aucun."></div>
+                        <div><label class="lbl">Max par live (tous)</label><input class="inp" type="number" min="0" data-c="reward.max_per_stream" title="Nombre total d'échanges par live. 0 = sans limite."></div>
                     </div>
                     <p class="text-[11px] text-slate-500" id="rewardState"></p>
                 </div>
                 <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-gem text-fuchsia-300 mr-1"></i>Boosters plus rares (points de chaîne)</h3>
-                    <p class="text-xs text-slate-400">Des récompenses en plus, plus chères, pour des boosters plus rares. La limite par live et par viewer est gérée par Twitch (0 = sans limite). Créées ou mises à jour sur Twitch à l'enregistrement ; décocher « Active » les masque sans les supprimer.</p>
+                    <p class="text-xs text-slate-400">Des récompenses en plus, plus chères, pour des boosters plus rares. Limites gérées par Twitch : par live et par viewer, délai de récupération entre deux échanges (anti-spam) et maximum par live tous viewers confondus (0 = aucun). Créées ou mises à jour sur Twitch à l'enregistrement ; décocher « Active » les masque sans les supprimer.</p>
                     <div class="grid grid-cols-12 gap-2 items-end border-t border-slate-800 pt-3">
                         <label class="col-span-12 flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="rewards.0.enabled"> Active sur Twitch <span class="text-[11px] text-slate-500 font-normal" id="rwState0"></span></label>
                         <div class="col-span-6"><label class="lbl">Titre sur Twitch</label><input class="inp" data-c="rewards.0.title" maxlength="45"></div>
@@ -105,6 +107,8 @@
                         <div class="col-span-3"><label class="lbl">Par live / viewer</label><input class="inp" type="number" min="0" max="100" data-c="rewards.0.per_stream" title="0 = sans limite"></div>
                         <div class="col-span-4"><label class="lbl">Booster donné</label><select class="inp kind" data-c="rewards.0.kind"></select></div>
                         <div class="col-span-8"><label class="lbl">Description</label><input class="inp" data-c="rewards.0.prompt" maxlength="200"></div>
+                        <div class="col-span-6"><label class="lbl">Délai de récupération (s)</label><input class="inp" type="number" min="0" data-c="rewards.0.cooldown_sec" title="Temps entre deux échanges, tous viewers confondus (anti-spam). 0 = aucun."></div>
+                        <div class="col-span-6"><label class="lbl">Max par live (tous)</label><input class="inp" type="number" min="0" data-c="rewards.0.max_per_stream" title="Nombre total d'échanges par live. 0 = sans limite."></div>
                     </div>
                     <div class="grid grid-cols-12 gap-2 items-end border-t border-slate-800 pt-3">
                         <label class="col-span-12 flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="rewards.1.enabled"> Active sur Twitch <span class="text-[11px] text-slate-500 font-normal" id="rwState1"></span></label>
@@ -113,6 +117,8 @@
                         <div class="col-span-3"><label class="lbl">Par live / viewer</label><input class="inp" type="number" min="0" max="100" data-c="rewards.1.per_stream" title="0 = sans limite"></div>
                         <div class="col-span-4"><label class="lbl">Booster donné</label><select class="inp kind" data-c="rewards.1.kind"></select></div>
                         <div class="col-span-8"><label class="lbl">Description</label><input class="inp" data-c="rewards.1.prompt" maxlength="200"></div>
+                        <div class="col-span-6"><label class="lbl">Délai de récupération (s)</label><input class="inp" type="number" min="0" data-c="rewards.1.cooldown_sec" title="Temps entre deux échanges, tous viewers confondus (anti-spam). 0 = aucun."></div>
+                        <div class="col-span-6"><label class="lbl">Max par live (tous)</label><input class="inp" type="number" min="0" data-c="rewards.1.max_per_stream" title="Nombre total d'échanges par live. 0 = sans limite."></div>
                     </div>
                     <div class="grid grid-cols-12 gap-2 items-end border-t border-slate-800 pt-3">
                         <label class="col-span-12 flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="rewards.2.enabled"> Active sur Twitch <span class="text-[11px] text-slate-500 font-normal" id="rwState2"></span></label>
@@ -121,6 +127,8 @@
                         <div class="col-span-3"><label class="lbl">Par live / viewer</label><input class="inp" type="number" min="0" max="100" data-c="rewards.2.per_stream" title="0 = sans limite"></div>
                         <div class="col-span-4"><label class="lbl">Booster donné</label><select class="inp kind" data-c="rewards.2.kind"></select></div>
                         <div class="col-span-8"><label class="lbl">Description</label><input class="inp" data-c="rewards.2.prompt" maxlength="200"></div>
+                        <div class="col-span-6"><label class="lbl">Délai de récupération (s)</label><input class="inp" type="number" min="0" data-c="rewards.2.cooldown_sec" title="Temps entre deux échanges, tous viewers confondus (anti-spam). 0 = aucun."></div>
+                        <div class="col-span-6"><label class="lbl">Max par live (tous)</label><input class="inp" type="number" min="0" data-c="rewards.2.max_per_stream" title="Nombre total d'échanges par live. 0 = sans limite."></div>
                     </div>
                 </div>
                 <div class="panel rounded-2xl p-5 space-y-3">
