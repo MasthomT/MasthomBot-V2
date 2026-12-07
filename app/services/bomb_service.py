@@ -92,18 +92,45 @@ def _clean_place(place: dict | None) -> dict:
     return p if p["w"] >= 40 and p["h"] >= 40 else dict(DEFAULT_PLACE)
 
 
-def _named_target(text: str) -> tuple[str, str] | None:
-    """Viewer écrit par celui qui lance la bombe (texte de la récompense : « @pseudo » ou « pseudo »)."""
+async def _online_logins() -> set[str]:
+    """Logins connectés au t'chat d'après Twitch (lurkers compris). Ensemble vide si Twitch ne répond pas."""
+    import aiohttp
+    from app.services.twitch_service import twitch_bot
+    token = str(twitch_bot.master_token or "")
+    client_id = str(getattr(twitch_bot._http, "client_id", "") or "")
+    if not token or not client_id:
+        return set()
+    url = (f"https://api.twitch.tv/helix/chat/chatters?broadcaster_id={twitch_bot.broadcaster_id}"
+           f"&moderator_id={twitch_bot.broadcaster_id}&first=1000")
+    try:
+        session = await twitch_bot.get_web_session()
+        async with session.get(url, headers={"Authorization": f"Bearer {token}", "Client-ID": client_id},
+                               timeout=aiohttp.ClientTimeout(total=4)) as resp:
+            if resp.status == 200:
+                return {c["user_login"].lower() for c in (await resp.json()).get("data", [])}
+            logger.warning(f"⚠️ [BOMBE] Liste des chatters : Twitch a répondu {resp.status}")
+    except Exception as e:
+        logger.warning(f"⚠️ [BOMBE] Liste des chatters indisponible : {e}")
+    return set()
+
+
+async def _named_target(text: str) -> tuple[tuple[str, str] | None, str]:
+    """Viewer écrit par celui qui lance la bombe (« @pseudo » ou « pseudo »), seulement s'il est là :
+    il a parlé ces 2 dernières heures ou il est connecté au t'chat (lurker). Renvoie (cible, raison du refus)."""
     from app.core.config import settings
     from app.services import reward_overlay_service as R
     m = re.search(r"@?([A-Za-z0-9_]{3,25})", text or "")
     if not m:
-        return None
+        return None, ""
     login = m.group(1).lower()
     if login in {settings.TWITCH_BOT_USERNAME.lower(), settings.TWITCH_CHANNEL.lstrip("#").lower()} | R.BOTS:
-        return None
+        return None, ""
     known = R._chatters.get(login)
-    return login, (known[0] if known else m.group(1))
+    if known and time.time() - known[1] < R.CHATTER_WINDOW:
+        return (login, known[0]), ""
+    if login in await _online_logins():
+        return (login, known[0] if known else m.group(1)), ""
+    return None, m.group(1)
 
 
 async def start(sender: str, test: bool = False, place: dict | None = None, target: str = "") -> str:
@@ -118,9 +145,11 @@ async def start(sender: str, test: bool = False, place: dict | None = None, targ
 
 async def _begin(sender: str, test: bool, place: dict | None = None, wanted: str = "") -> str:
     global _task
-    target = _named_target(wanted) if wanted and wanted.strip() else None
+    target, absent = (await _named_target(wanted)) if wanted and wanted.strip() else (None, "")
     if wanted and wanted.strip() and not target:
-        logger.info(f"💣 [BOMBE] Pseudo saisi inutilisable ({wanted!r}) : viewer au hasard")
+        logger.info(f"💣 [BOMBE] Pseudo saisi inutilisable ou absent ({wanted!r}) : viewer au hasard")
+    if absent:
+        await _say(f"🔎 {absent} n'est pas dans le t'chat… la bombe tombe sur quelqu'un au hasard !")
     target = target or _pick_target({sender})
     if not target:
         await _say(f"💣 {sender} voulait poser une bombe… mais personne n'a parlé dans le t'chat ces 2 dernières heures. Ouf !")
