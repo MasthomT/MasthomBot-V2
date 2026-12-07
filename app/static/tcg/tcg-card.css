@@ -188,19 +188,22 @@
 .tcg.r-mythique .tcg-holo { opacity: calc(.15 + var(--o) * .4);
   background: linear-gradient(120deg, transparent 28%, #ffd0a055 40%, #ff7a5e88 47%, #fff8 51%, #ffaa5c66 56%, transparent 70%);
   background-size: 260% 260%; background-position: var(--mx) var(--my); }
-.tcg.r-mythique .tcg-spark { opacity: calc(.2 + var(--o) * .45); animation: tcg-twinkle 1.8s ease-in-out infinite alternate;
+.tcg.r-mythique .tcg-spark { opacity: calc(.2 + var(--o) * .45);
   background-image: radial-gradient(#ffb36b 1.3px, transparent 1.7px), radial-gradient(#fff 1px, transparent 1.3px); background-size: 17px 17px, 10px 10px; background-position: 0 0, 5px 6px;
   -webkit-mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 65%); mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 65%); }
 @property --tcg-ang { syntax: '<angle>'; inherits: true; initial-value: 0deg; }
 @keyframes tcg-spin { to { --tcg-ang: 360deg; } }
 @keyframes tcg-twinkle { from { filter: brightness(.7); } to { filter: brightness(1.6); } }
+/* scintillement lent, seulement sur les cartes en grand (fixe dans les grilles) */
+.tcg.big.r-mythique .tcg-spark { animation: tcg-twinkle 3.5s ease-in-out infinite alternate; }
+.tcg.big.r-unique .tcg-spark { animation: tcg-twinkle 4s ease-in-out infinite alternate; }
 .tcg.r-unique { --c: #ff8ad8; --c2: #6b1f8a; --glow: #ff6ad890; }
 .tcg.r-unique .tcg-face { --tcg-ang: 0deg; background: conic-gradient(from var(--tcg-ang), #ff3cac, #ffd23c, #3cffa1, #3cc9ff, #a43cff, #ff3cac); }
 .tcg.big.r-unique .tcg-face { animation: tcg-spin 16s linear infinite; }
 .tcg.r-unique .tcg-in { background: radial-gradient(120% 60% at 50% 0%, #3a1758 0%, #0d0a18 65%); }
 .tcg.r-unique .tcg-holo { opacity: calc(.35 + var(--o) * .45); filter: saturate(1.4);
   background: conic-gradient(from 90deg at var(--mx) var(--my), #ff3cac66, #ffd23c66, #3cffa166, #3cc9ff66, #a43cff66, #ff3cac66); }
-.tcg.r-unique .tcg-spark { opacity: calc(.35 + var(--o) * .6); animation: tcg-twinkle 2.4s ease-in-out infinite alternate;
+.tcg.r-unique .tcg-spark { opacity: calc(.35 + var(--o) * .6);
   background-image: radial-gradient(#fff 1.3px, transparent 1.7px), radial-gradient(#ffd6f5 1px, transparent 1.3px); background-size: 16px 16px, 9px 9px; background-position: 0 0, 4px 6px; }
 .tcg-sig { position: absolute; right: 9%; top: 47%; font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 1.9em; color: #fff; transform: rotate(-10deg);
            text-shadow: 0 0 .3em #ff7ad9, 0 0 .08em #fff; pointer-events: none; }
@@ -238,8 +241,8 @@
 .tcg-glitter i { position: absolute; width: var(--s); aspect-ratio: 1; opacity: 0; transform: translate(-50%, -50%) scale(0);
   background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M12 0 C12.8 8 16 11.2 24 12 C16 12.8 12.8 16 12 24 C11.2 16 8 12.8 0 12 C8 11.2 11.2 8 12 0Z'/%3E%3C/svg%3E");
   filter: drop-shadow(0 0 calc(var(--w) * .008) #fff) drop-shadow(0 0 calc(var(--w) * .022) var(--g));
-  animation: tcg-twinkle var(--d) ease-in-out var(--dl) infinite; }
-@keyframes tcg-twinkle {
+  animation: tcg-glint var(--d) ease-in-out var(--dl) infinite; }
+@keyframes tcg-glint {   /* nom à part : « tcg-twinkle » est le scintillement des Mythiques / 1 of 1 */
   0%, 100% { opacity: 0; transform: translate(-50%, -50%) scale(0) rotate(0deg); }
   12% { opacity: 1; }
   24% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(45deg); }
@@ -247,7 +250,7 @@
 .tcg.locked .tcg-glitter { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .tcg-glitter::before, .tcg-glitter::after { animation: none; opacity: .3; }
-  .tcg.big.r-mythique .tcg-face, .tcg.big.r-unique .tcg-face { animation: none; }
+  .tcg.big.r-mythique .tcg-face, .tcg.big.r-unique .tcg-face, .tcg.big.r-mythique .tcg-spark, .tcg.big.r-unique .tcg-spark { animation: none; }
   .tcg-glitter i { animation: none; opacity: .8; transform: translate(-50%, -50%) scale(.6) rotate(20deg); } }
 
 /* exemplaire pas encore possédé (collection) */
