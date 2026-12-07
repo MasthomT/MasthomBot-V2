@@ -20,9 +20,10 @@
   #drop .banner { font-size: 24px; white-space: normal; width: 270px; box-sizing: border-box; padding: 10px 14px; }
   .banner small { display: block; font-size: 20px; font-weight: 600; color: #cfd6e4; }
   /* ouverture d'un booster au centre */
-  #open { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; opacity: 0; transition: opacity .6s; }
+  /* ouverture d'un booster : en bas au centre, à 50 px du bord (ne couvre plus le milieu de l'écran) */
+  #open { position: absolute; inset: 0; box-sizing: border-box; padding-bottom: 50px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 22px; opacity: 0; transition: opacity .6s; }
   #open.on { opacity: 1; }
-  #open .veil { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, #0b0d16cc 0%, #0b0d1600 70%); z-index: -1; }
+  #open .veil { position: absolute; left: 0; right: 0; bottom: 0; height: 560px; background: radial-gradient(ellipse 60% 100% at 50% 100%, #0b0d16cc 0%, #0b0d1600 75%); z-index: -1; }
   #open .packz { transition: transform .6s ease-in, opacity .6s; }
   #open .packz.gone { transform: translateY(500px) scale(.5); opacity: 0; }
   #open .hand { display: flex; gap: 22px; }
