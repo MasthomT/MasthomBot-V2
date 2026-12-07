@@ -483,3 +483,69 @@ async def admin_drop_now():
     if not d:
         raise HTTPException(status_code=400, detail="Aucune carte publiée avec des exemplaires libres.")
     return {"card": d["card"]["title"], "rarity": d["card"]["rarity"]}
+
+
+# ─────────────── « Enregistrer l'image » : une carte ou un booster sur un joli fond ───────────────
+from fastapi.responses import Response  # noqa: E402
+from app.services import tcg_share  # noqa: E402
+import logging  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+_share_last: dict = {}
+
+
+def _share_slow_down(user_id: str):
+    import time as _t
+    if _t.time() - _share_last.get(user_id, 0) < 3:
+        raise HTTPException(429, "Une image toutes les 3 secondes, patiente un instant.")
+    _share_last[user_id] = _t.time()
+
+
+def _png(png: bytes, name: str) -> Response:
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:50] or "carte"
+    return Response(png, media_type="image/png",
+                    headers={"Content-Disposition": f'attachment; filename="fel-x-{slug}.png"', "Cache-Control": "no-store",
+                             "Access-Control-Expose-Headers": "Content-Disposition"})
+
+
+@public_router.get("/api/tcg/share/copy/{copy_id}")
+async def api_share_copy(copy_id: int, identity: ViewerIdentity = Depends(require_viewer)):
+    cards = await B.copies_by_id([copy_id])
+    c = cards[0] if cards else None
+    if not c or c.get("owner_id") != identity.user_id or c.get("revealed") is False or c.get("status") != "published":
+        raise HTTPException(404, "Cette carte n'est pas dans ta collection.")
+    _share_slow_down(identity.user_id)
+    data = _public(c, ("serial", "owner", "foil"))
+    data["copies"] = data.get("copies") or T.COPIES.get(c.get("rarity"), 0)
+    try:
+        png = await tcg_share.card_image(data)
+    except Exception:
+        logger.exception("TCG : image à partager impossible")
+        raise HTTPException(503, "Image impossible pour le moment, réessaie dans un instant.")
+    return _png(png, c.get("title") or "carte")
+
+
+@public_router.get("/api/tcg/share/pull")
+async def api_share_pull(copies: str, kind: str = "booster", identity: ViewerIdentity = Depends(require_viewer)):
+    """Le tirage d'un booster qu'on vient d'ouvrir : ses cartes (5 au plus), toutes dans la collection du viewer."""
+    try:
+        ids = list(dict.fromkeys(int(x) for x in copies.split(",") if x.strip()))[:5]
+    except ValueError:
+        raise HTTPException(400, "Liste de cartes invalide.")
+    cards = await B.copies_by_id(ids) if ids else []
+    if not cards or len(cards) != len(ids) or any(c.get("owner_id") != identity.user_id or c.get("revealed") is False for c in cards):
+        raise HTTPException(404, "Ces cartes ne sont pas toutes dans ta collection.")
+    _share_slow_down(identity.user_id)
+    data = []
+    for c in cards:
+        d = _public(c, ("serial", "owner", "foil"))
+        d["copies"] = d.get("copies") or T.COPIES.get(c.get("rarity"), 0)
+        data.append(d)
+    name = B.KINDS[kind]["name"] if kind in B.KINDS else "Booster Fel-X"
+    try:
+        png = await tcg_share.pull_image(data, name, data[0].get("owner") or "")
+    except Exception:
+        logger.exception("TCG : image à partager impossible")
+        raise HTTPException(503, "Image impossible pour le moment, réessaie dans un instant.")
+    return _png(png, "tirage " + name)
