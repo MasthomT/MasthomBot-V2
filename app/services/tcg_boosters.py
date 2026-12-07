@@ -181,7 +181,7 @@ def booster_slots(kind: str) -> list:
 async def _pool(db) -> dict:
     """Cartes publiées ayant encore des exemplaires libres, par rareté : {rareté: [[id, libres, type, poids]]}."""
     cur = await db.execute("SELECT c.id, c.rarity, c.type, c.ref, (SELECT count(*) FROM tcg_copies k WHERE k.card_id = c.id) AS minted "
-                           "FROM tcg_cards c WHERE c.status = 'published'")
+                           "FROM tcg_cards c WHERE c.status = 'published' AND c.type <> 'champion'")      # Champion : jamais tirée
     pool = {r: [] for r in ORDER}
     for row in await cur.fetchall():
         free = T.COPIES.get(row["rarity"], 0) - row["minted"]

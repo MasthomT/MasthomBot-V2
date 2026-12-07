@@ -162,6 +162,18 @@ async def _watch():
         await _begin(nxt["sender"], nxt["test"], nxt.get("place"), nxt.get("target", ""))
 
 
+async def _score(login: str, col: str):
+    """Statistiques du viewer (carte Champion de la Bombe, trophées) : bombes désamorcées / explosées."""
+    if col not in ("bombs_won", "bombs_lost") or not login:
+        return
+    try:
+        from app.core.database import get_db_connection
+        async with get_db_connection() as db:
+            await db.execute(f"UPDATE viewers SET {col} = COALESCE({col}, 0) + 1 WHERE lower(username) = $1", (login.lower(),))
+    except Exception as e:
+        logger.warning(f"⚠️ [BOMBE] Statistiques de {login} : {e}")
+
+
 async def _explode(why: str):
     s = _state
     _set_speed(0)
@@ -172,6 +184,7 @@ async def _explode(why: str):
     if s.get("test"):
         logger.info(f"💣 [BOMBE] test : timeout de {who} simulé")
         return
+    await _score(login, "bombs_lost")
     try:
         from app.services.automation_service import _timeout
         await _timeout(login, BOOM_TIMEOUT, "La Bombe 💣")
@@ -200,6 +213,8 @@ async def on_chat(login: str, display: str, content: str) -> bool:
         s["result"] = "defused"
         _log(f"{who} coupe le {color} : bombe désamorcée avec {left} s restantes !", "ok")
         await _say(f"✅ DÉSAMORCÉE ! @{who} coupe le fil {color} avec {left} secondes restantes. Bravo, tu survis 🎉")
+        if not s.get("test"):
+            await _score(login, "bombs_won")
     elif effect == "boom":
         await _explode(f"{who} a coupé le fil {color}…")
     elif effect == "turbo":

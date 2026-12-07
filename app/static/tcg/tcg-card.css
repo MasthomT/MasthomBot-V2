@@ -56,7 +56,7 @@
 .tcg.t-viewer { --t: #45d6c8; } .tcg.t-moderateur { --t: #3ee08a; } .tcg.t-clip { --t: #ff5a76; }
 .tcg.t-clipper { --t: #ffa24a; } .tcg.t-categorie { --t: #9b8cff; } .tcg.t-streamer { --t: #ffd25a; } .tcg.t-moment { --t: #ff7ad9; }
 .tcg.t-emote { --t: #b6f04a; } .tcg.t-commande { --t: #38c8ff; }
-.tcg.t-record { --t: #ffe14d; } .tcg.t-felix { --t: #8dff6a; }
+.tcg.t-record { --t: #ffe14d; } .tcg.t-felix { --t: #8dff6a; } .tcg.t-champion { --t: #ffcf4d; }
 .tcg .tcg-type { display: inline-flex; align-items: center; gap: .4em; color: #0b0d16; background: var(--t, var(--c)); box-shadow: 0 0 .6em color-mix(in srgb, var(--t, var(--c)) 45%, transparent); }
 .tcg .tcg-type svg { width: 1.15em; height: 1.15em; }
 .tcg-in::after { content: ''; position: absolute; left: 0; top: 12%; bottom: 12%; width: calc(var(--w) * .011); border-radius: 0 9px 9px 0;
@@ -144,6 +144,16 @@
 .tcg-spec { display: block; width: max-content; margin: 0 auto .15em; font-family: 'Kanit', sans-serif; font-weight: 800; font-size: .74em; letter-spacing: .12em; text-transform: uppercase;
   padding: .05em .55em; border-radius: 99px; color: #2a1a00; background: linear-gradient(90deg, #ffe9a0, #ffc83d, #ffe9a0); box-shadow: 0 0 .6em #ffcf4d90; }
 .tcg.special .tcg-face { box-shadow: 0 0 0 1.5px #ffd76a inset, 0 calc(var(--w) * .06) calc(var(--w) * .14) #000a, 0 0 calc(var(--w) * .12) var(--glow); }
+
+/* Champion : variante de la carte Viewer, cadre or et lauriers, couronne au-dessus du portrait */
+.tcg.t-champion .tcg-face { background: linear-gradient(var(--tcg-ang), #fff3c2, #e7b53c 22%, #7a4f06 50%, #e7b53c 78%, #fff3c2) !important; animation: tcg-spin 10s linear infinite; }
+.tcg.t-champion .tcg-in { background: radial-gradient(120% 60% at 50% 0%, #4a3608 0%, #0e0c08 65%); }
+.tcg-art .laurel { position: absolute; left: 50%; top: 52%; height: 104%; aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; opacity: .9;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg fill='%23ffcf4d'%3E%3Cg id='l'%3E%3Cellipse cx='22' cy='70' rx='4' ry='8' transform='rotate(-35 22 70)'/%3E%3Cellipse cx='15' cy='57' rx='4' ry='8' transform='rotate(-15 15 57)'/%3E%3Cellipse cx='13' cy='43' rx='4' ry='8' transform='rotate(5 13 43)'/%3E%3Cellipse cx='17' cy='30' rx='4' ry='7.5' transform='rotate(25 17 30)'/%3E%3Cellipse cx='25' cy='19' rx='3.5' ry='7' transform='rotate(45 25 19)'/%3E%3C/g%3E%3Cuse href='%23l' transform='translate(100 0) scale(-1 1)'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 0 .3em #ffcf4d80); }
+.tcg-art .crown { position: absolute; left: 50%; top: -4%; width: 19%; transform: translateX(-50%); color: #ffd84d; filter: drop-shadow(0 0 .4em #ffcf4d) drop-shadow(0 .1em .15em #000); }
+.tcg-art .crown svg { width: 100%; height: auto; display: block; }
+.tcg.t-champion .tcg-art .portrait { height: 70%; top: 54%; }
 
 /* reflets */
 .tcg-glare, .tcg-holo, .tcg-spark { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
@@ -335,3 +345,10 @@
 .tcgf.reveal-glow { animation: tcg-reveal 1.1s ease-out; }
 @keyframes tcg-reveal { 0% { filter: brightness(2.6) drop-shadow(0 0 40px var(--rc, #fff)); transform: scale(1.08); } 100% { filter: none; transform: none; } }
 .tcg.foil .tcg-art .cmdname { top: 24%; }          /* le badge Brillante prend le coin */
+/* Champion : or plutôt que l'arc-en-ciel de la 1 of 1 (sélecteurs renforcés : passent devant la rareté) */
+.tcg.tcg.t-champion { --c: #ffd25a; --c2: #8a5a08; --glow: #ffc23c90; }
+.tcg.tcg.t-champion .tcg-in { background: radial-gradient(120% 60% at 50% 0%, #4a3608 0%, #0e0c08 65%); }
+.tcg.tcg.t-champion .tcg-holo { filter: none; opacity: calc(.15 + var(--o) * .4);
+  background: linear-gradient(120deg, transparent 25%, #fff3c4aa 42%, #ffd25a88 50%, transparent 66%); background-size: 260% 260%; background-position: var(--mx) var(--my); }
+.tcg.tcg.t-champion .tcg-spark { opacity: calc(.15 + var(--o) * .4); background-image: radial-gradient(#ffe9a0 1.2px, transparent 1.6px); background-size: 18px 18px;
+  -webkit-mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 60%); mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 60%); }

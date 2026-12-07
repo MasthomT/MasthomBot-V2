@@ -172,3 +172,12 @@ def test_event_details_formats():
     assert T.event_details("A offert 5 abonnement(s) Tier 1 (+750 EXP)") == {"count": 5}
     assert T.event_details("Don de 100 Bits (+5 EXP)") == {"bits": 100}
     assert T.event_details("") == {} and T.event_details("n'importe quoi") == {}
+
+
+def test_champion_leader():
+    from app.services.tcg_champions import pick_leader
+    rows = [("a", "Alice", 10), ("b", "Bob", 10), ("c", "Caro", 4)]
+    assert pick_leader(rows, None)[0][0] == "a"
+    assert pick_leader(rows, "b")[0][0] == "b"                 # égalité : le détenteur garde la carte
+    assert pick_leader(rows, "c") == (("a", "Alice", 10), ("b", "Bob", 10))    # dépassé : elle part au premier
+    assert pick_leader([("a", "Alice", 0)], None) == (None, None)

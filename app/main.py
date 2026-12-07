@@ -118,6 +118,8 @@ async def lifespan(app: FastAPI):
     asyncio.create_task(tcg_sync_routine())
     from app.services.tcg_boosters import drop_routine as tcg_drop_routine
     asyncio.create_task(tcg_drop_routine())
+    from app.services.tcg_champions import champion_routine as tcg_champion_routine
+    asyncio.create_task(tcg_champion_routine())
 
     # 3. L'overlay Node.js (server.js) est lancé par son propre service systemd
     #    (masthbot-overlay.service). Ne PAS le relancer ici : ça créait un 2e process node.

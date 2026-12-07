@@ -10,7 +10,7 @@
     mythique:   { name: 'Mythique' },
     unique:     { name: '1 of 1' },
   };
-  const TYPES = { viewer: 'Viewer', moderateur: 'Modérateur', clip: 'Clip', clipper: 'Clipper', categorie: 'Catégorie', streamer: 'Streamer', emote: 'Emote', commande: 'Commande', record: 'Record', felix: 'Félix', moment: 'Moment' };
+  const TYPES = { viewer: 'Viewer', moderateur: 'Modérateur', clip: 'Clip', clipper: 'Clipper', categorie: 'Catégorie', streamer: 'Streamer', emote: 'Emote', commande: 'Commande', record: 'Record', felix: 'Félix', champion: 'Champion', moment: 'Moment' };
   // fichiers servis par le bot (/static/…) : sur fel-x.icu il faut l'adresse du bot, prise sur ce script
   const BASE = (() => { try { return new URL(document.currentScript.src).origin; } catch (e) { return ''; } })();
   // une forme de gemme par rareté
@@ -34,6 +34,7 @@
     commande: '<path d="M3 9.5 H7 L12.5 5 V19 L7 14.5 H3 Z"/><path d="M16 8.5 Q18.5 12 16 15.5 M18.8 6 Q23 12 18.8 18" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>',
     record: '<path d="M7 3 H17 V9 A5 5 0 0 1 7 9 Z"/><path d="M7 5 H3.5 Q3.5 10 7.5 10.5 M17 5 H20.5 Q20.5 10 16.5 10.5" fill="none" stroke="#fff" stroke-width="1.6"/><rect x="10.8" y="13" width="2.4" height="4"/><rect x="7.5" y="17.5" width="9" height="3" rx="1"/>',
     felix: '<path d="M5 3.5 L8.6 8 Q12 6.8 15.4 8 L19 3.5 L19.6 10.5 Q21 12.5 21 15 Q21 21 12 21 Q3 21 3 15 Q3 12.5 4.4 10.5 Z"/><ellipse cx="9" cy="14" rx="1.6" ry="1.9" fill="#9dff7a"/><ellipse cx="15" cy="14" rx="1.6" ry="1.9" fill="#9dff7a"/><ellipse cx="9" cy="14.2" rx=".5" ry="1.3" fill="#0c0d16"/><ellipse cx="15" cy="14.2" rx=".5" ry="1.3" fill="#0c0d16"/>',
+    champion: '<path d="M3 18 L4.5 7.5 L9 11.5 L12 4.5 L15 11.5 L19.5 7.5 L21 18 Z"/><rect x="3" y="19" width="18" height="2.2" rx="1"/>',
     moment: '<path d="M13.5 2 L5 13.5 H11 L9.5 22 L19 9.5 H13 Z"/>',
   };
   // petite icône du badge de type
@@ -48,6 +49,7 @@
     commande: '<path d="M3 9.5 H7 L12.5 5 V19 L7 14.5 H3 Z"/><path d="M16 8.5 Q18.5 12 16 15.5 M18.8 6 Q23 12 18.8 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     record: '<path d="M7 3 H17 V9 A5 5 0 0 1 7 9 Z"/><path d="M7 5 H3.5 Q3.5 10 7.5 10.5 M17 5 H20.5 Q20.5 10 16.5 10.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10.8" y="13" width="2.4" height="4"/><rect x="7.5" y="17.5" width="9" height="3" rx="1"/>',
     felix: '<path d="M5 3.5 L8.6 8 Q12 6.8 15.4 8 L19 3.5 L19.6 10.5 Q21 12.5 21 15 Q21 21 12 21 Q3 21 3 15 Q3 12.5 4.4 10.5 Z"/>',
+    champion: '<path d="M3 18 L4.5 7.5 L9 11.5 L12 4.5 L15 11.5 L19.5 7.5 L21 18 Z"/><rect x="3" y="19" width="18" height="2.2" rx="1"/>',
     moment: '<path d="M13.5 2 L5 13.5 H11 L9.5 22 L19 9.5 H13 Z"/>',
   };
   // illustration : chaque type a sa mise en scène pour qu'on ne les confonde pas
@@ -92,6 +94,12 @@
         + '<div class="eq">' + bars + '</div><span class="cmdname">' + esc(card.title) + '</span>'
         + (card.media ? '<button class="snd" type="button" aria-label="Écouter le son"><svg viewBox="0 0 24 24" fill="currentColor"><path class="pl" d="M8 5 L19 12 L8 19 Z"/><path class="st" d="M7 6 H10.5 V18 H7 Z M13.5 6 H17 V18 H13.5 Z"/></svg></button>' : '')
         + '</div>';
+    }
+    if (t === 'champion') {                // le portrait du champion du moment, couronné, sur des lauriers
+      return '<div class="pic id">' + (img ? '<i class="bd" style="background-image:url(' + img + ')"></i>' : '') + '<i class="laurel"></i></div>'
+        + (img ? '<div class="portrait" style="background-image:url(' + img + ')"></div>'
+               : '<div class="portrait ph"><svg viewBox="0 0 24 24" fill="#fff">' + PH.viewer + '</svg></div>')
+        + '<div class="crown"><svg viewBox="0 0 24 24" fill="currentColor">' + TICON.champion + '</svg></div>';
     }
     if (t === 'viewer' || t === 'moderateur') {   // carte d'identité : portrait rond sur fond flouté
       return '<div class="pic id">' + (img ? '<i class="bd" style="background-image:url(' + img + ')"></i>' : '') + '</div>'
