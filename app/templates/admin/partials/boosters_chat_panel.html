@@ -1,0 +1,63 @@
+{# Panneau « Boosters TCG » (inclus dans admin/rewards_manager.html) : messages du t'chat des récompenses boosters. Ids préfixés bc- #}
+<div id="bc-root">
+    <div class="flex flex-wrap items-start justify-between gap-4 mb-6">
+        <p class="text-slate-400 max-w-3xl">Ce que le bot écrit dans le t'chat quand un viewer prend une récompense booster. Laisse un message vide pour ne rien écrire.
+            Variables : <code class="text-indigo-300">{user}</code> (pseudo), <code class="text-indigo-300">{booster}</code> (nom du booster), <code class="text-indigo-300">{hint}</code> (comment l'ouvrir).
+            Le prix, les limites et le type de booster se règlent dans <a href="/admin/tcg" class="text-indigo-300 underline">TCG</a>.</p>
+        <div class="flex items-center gap-3">
+            <span id="bc-saveMsg" class="text-xs text-slate-400"></span>
+            <button id="bc-saveBtn" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold"><i class="fas fa-save mr-2"></i>Enregistrer</button>
+        </div>
+    </div>
+    <section class="config-card rounded-2xl p-5 mb-6">
+        <h2 class="text-xs font-black text-slate-500 uppercase tracking-widest mb-3">Récompenses concernées</h2>
+        <div id="bc-rewards" class="flex flex-wrap gap-2 text-xs"></div>
+    </section>
+    <div id="bc-msgs"></div>
+</div>
+<script>
+(() => {
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const LABELS = {
+        live:    ['Booster du live', 'Le viewer reçoit son booster du live.'],
+        already: ['Déjà pris pendant ce live', 'Le viewer a déjà eu son booster du live : ses points sont remboursés.'],
+        bought:  ['Booster plus rare (XL, Premium, Deluxe…)', 'Le viewer achète un booster plus rare.'],
+        failed:  ['Échec (booster plus rare)', 'Le booster n\'a pas pu être donné : ses points sont remboursés.'],
+    };
+    let data = null;
+    const preview = (t, k) => t.replace(/\{user\}/g, 'Croquette').replace(/\{booster\}/g, k === 'live' || k === 'already' ? 'Booster' : 'Booster XL').replace(/\{hint\}/g, data.hint);
+    function draw() {
+        $('bc-rewards').innerHTML = data.rewards.map(r => '<span class="px-2 py-1 rounded-md ' + (r.reward_id ? 'bg-indigo-500/15 text-indigo-300' : 'bg-slate-700 text-slate-400') + '">'
+            + esc(r.title) + ' · ' + esc(r.kind) + (r.live ? ' (du live)' : '') + (r.reward_id ? '' : ' — pas sur Twitch') + '</span>').join('');
+        $('bc-msgs').innerHTML = Object.keys(LABELS).map(k => '<section class="config-card rounded-2xl p-5 mb-4">'
+            + '<div class="flex items-center justify-between gap-3 mb-1"><h2 class="text-sm font-bold text-white">' + LABELS[k][0] + '</h2>'
+            + '<button data-bcreset="' + k + '" class="text-xs text-slate-400 hover:text-white"><i class="fas fa-rotate-left mr-1"></i>Texte d\'origine</button></div>'
+            + '<p class="text-xs text-slate-500 mb-2">' + LABELS[k][1] + '</p>'
+            + '<textarea data-bc="' + k + '" rows="2" maxlength="450" class="input-dark w-full rounded-lg px-3 py-2 text-sm">' + esc(data.messages[k] ?? '') + '</textarea>'
+            + '<p class="text-xs text-slate-400 mt-2" data-bcprev="' + k + '"></p></section>').join('');
+        document.querySelectorAll('[data-bc]').forEach(t => { t.addEventListener('input', () => prev(t.dataset.bc)); prev(t.dataset.bc); });
+        document.querySelectorAll('[data-bcreset]').forEach(b => b.addEventListener('click', () => {
+            const k = b.dataset.bcreset; document.querySelector('[data-bc="' + k + '"]').value = data.defaults[k]; prev(k);
+        }));
+    }
+    function prev(k) {
+        const v = document.querySelector('[data-bc="' + k + '"]').value.trim();
+        document.querySelector('[data-bcprev="' + k + '"]').innerHTML = v ? '<span class="text-slate-500">Aperçu :</span> ' + esc(preview(v, k)) : '<span class="text-amber-400">Aucun message ne sera écrit.</span>';
+    }
+    async function load() {
+        const r = await fetch('/admin/api/rewards/boosters/messages');
+        if (!r.ok) { $('bc-msgs').innerHTML = '<p class="text-red-400 text-sm">Chargement impossible.</p>'; return; }
+        data = await r.json(); draw();
+    }
+    $('bc-saveBtn').addEventListener('click', async () => {
+        const messages = {};
+        document.querySelectorAll('[data-bc]').forEach(t => messages[t.dataset.bc] = t.value);
+        $('bc-saveMsg').textContent = 'Enregistrement…';
+        const r = await fetch('/admin/api/rewards/boosters/messages', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages }) });
+        if (r.ok) { data.messages = (await r.json()).messages; $('bc-saveMsg').textContent = 'Enregistré ✓'; }
+        else $('bc-saveMsg').textContent = 'Erreur ' + r.status;
+    });
+    load();
+})();
+</script>

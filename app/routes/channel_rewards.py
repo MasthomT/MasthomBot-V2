@@ -48,6 +48,11 @@ async def admin_rewards_overview():
     aura_cfg = await aura_service.get_config()
     podium_ids = {c["reward_id"]: f"Podium · {c['title']}" for c in await podium_service.get_config() if c["reward_id"]}
     known_ids = RC.resolve(KNOWN_BY_ID)
+    from app.services import tcg_boosters
+    tcfg = await tcg_boosters.get_config()
+    for b in [tcfg["reward"]] + list(tcfg.get("rewards") or []):
+        if b.get("reward_id"):
+            known_ids.setdefault(b["reward_id"], "Booster TCG (bot)")
     from app.services import reward_overlay_service
     try:      # actions rattachées par identifiant : suit les récompenses renommées directement sur Twitch
         await reward_overlay_service.sync_titles([{"id": r["id"], "title": r.get("title", "")} for r in data.get("data", [])])
@@ -163,6 +168,27 @@ async def admin_reward_delete(reward_id: str):
 async def admin_reward_edit(reward_id: str, payload: dict):
     r = await _run(RC.edit)(reward_id, payload or {})
     return {"status": "ok", "title": r.get("title")}
+
+
+# ── Boosters TCG : messages du t'chat (les récompenses elles-mêmes se règlent dans TCG) ──
+
+@router.get("/admin/api/rewards/boosters/messages")
+async def admin_reward_boosters():
+    from app.services import tcg_boosters as B
+    full = await B.get_config()
+    rewards = [{"title": full["reward"]["title"], "kind": B.KINDS[full["reward"]["kind"]]["name"], "reward_id": full["reward"]["reward_id"], "live": True}]
+    rewards += [{"title": r["title"], "kind": B.KINDS[r["kind"]]["name"], "reward_id": r.get("reward_id", ""), "live": False} for r in full.get("rewards", [])]
+    return {"messages": full.get("chat_messages") or B.DEFAULT_CONFIG["chat_messages"], "defaults": B.DEFAULT_CONFIG["chat_messages"],
+            "hint": B.open_hint(full), "rewards": rewards}
+
+
+@router.put("/admin/api/rewards/boosters/messages")
+async def admin_reward_boosters_save(payload: dict):
+    from app.services import tcg_boosters as B
+    full = await B.get_config()
+    full["chat_messages"] = B.clean_chat_messages((payload or {}).get("messages") or {})
+    await B.save_config(full)          # pas d'envoi vers Twitch : seuls les messages changent
+    return {"status": "ok", "messages": full["chat_messages"]}
 
 
 @router.get("/admin/api/rewards/dashboard-url")

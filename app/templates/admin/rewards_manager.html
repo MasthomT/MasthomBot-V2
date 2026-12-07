@@ -33,6 +33,7 @@
             <div class="tab" data-tab="overview"><i class="fas fa-list mr-2"></i>Vue d'ensemble</div>
             <div class="tab" data-tab="podium"><i class="fas fa-ranking-star mr-2"></i>First / Deuz / Troiz</div>
             <div class="tab" data-tab="aura"><i class="fas fa-palette mr-2"></i>Aura</div>
+            <div class="tab" data-tab="boosters"><i class="fas fa-layer-group mr-2"></i>Boosters TCG</div>
             <div class="tab" data-tab="overlay"><i class="fas fa-bolt mr-2"></i>Actions (vidéo, son, message, OBS)</div>
         </nav>
 
@@ -66,6 +67,11 @@
         <!-- Aura (couleur du cadre choisie par un viewer) -->
         <section class="panel" id="panel-aura">
             {% include 'admin/partials/aura_panel.html' %}
+        </section>
+
+        <!-- Boosters TCG : messages du t'chat -->
+        <section class="panel" id="panel-boosters">
+            {% include 'admin/partials/boosters_chat_panel.html' %}
         </section>
 
         <!-- Overlay « Récompenses de points de chaîne » : image / vidéo placée et redimensionnée par récompense -->
@@ -138,6 +144,7 @@
         if (!r.manageable) return btn('bg-slate-700 hover:bg-indigo-600', 'clone', r.id, '<i class="fas fa-clone mr-1"></i>Cloner pour le bot');
         if (/^Podium/.test(r.handler || '')) return '<a href="#podium" class="text-xs text-indigo-300 underline">Réglages</a>';
         if (/^Aura/.test(r.handler || '')) return '<a href="#aura" class="text-xs text-indigo-300 underline">Réglages</a>';
+        if (/^Booster TCG/.test(r.handler || '')) return '<a href="#boosters" class="text-xs text-indigo-300 underline">Messages</a>';
         return btn('bg-indigo-600 hover:bg-indigo-500 text-white', 'edit', r.id, '<i class="fas fa-pen mr-1"></i>Modifier');
     }
     function editForm(r) {

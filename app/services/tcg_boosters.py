@@ -57,6 +57,14 @@ DEFAULT_CONFIG = {
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
     "drop": {"enabled": True, "interval_min": 20, "window_sec": 60, "command": "droptcg"},
     "open_command": "ouvrir",
+    # messages du t'chat quand un viewer prend une récompense booster (Récompenses › Boosters TCG) ; vide = pas de message
+    # variables : {user} (pseudo), {booster} (nom du booster), {hint} (comment l'ouvrir)
+    "chat_messages": {
+        "live": "🃏 @{user} reçoit son {booster} du live ! {hint}",
+        "already": "@{user} tu as déjà eu ton booster pendant ce live : reviens au prochain ! (points remboursés)",
+        "bought": "🃏 @{user} s'offre un {booster} ! {hint}",
+        "failed": "@{user} impossible de te donner ton {booster} pour le moment : points remboursés.",
+    },
     "open_window_sec": 30,      # !ouvrir ouvre en live le booster qu'on vient de gagner, dans ce délai (0 = n'importe quand pendant le live)
     # recycler un double : l'exemplaire est détruit (son numéro repart dans les boosters), le viewer gagne des éclats
     "recycle": {"enabled": True, "shards": {"base": 1, "commune": 2, "rare": 5, "epique": 15, "legendaire": 40, "mythique": 100},
@@ -117,6 +125,20 @@ async def ensure_tables():
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_talkers (live_id TEXT NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, "
                          "first_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (live_id, user_id))")
     _ready = True
+
+
+CHAT_KEYS = ("live", "already", "bought", "failed")
+
+
+def clean_chat_messages(new: dict) -> dict:
+    """Messages du t'chat des récompenses boosters (vide = pas de message)."""
+    return {k: str(new.get(k) or "").strip()[:450] for k in CHAT_KEYS}
+
+
+async def _chat(full: dict, key: str, user: str, kind: str):
+    tpl = (full.get("chat_messages") or {}).get(key, DEFAULT_CONFIG["chat_messages"][key])
+    if tpl:
+        await _say(tpl.replace("{user}", user).replace("{booster}", KINDS[kind]["name"]).replace("{hint}", open_hint(full)).strip())
 
 
 async def get_config() -> dict:
@@ -1078,9 +1100,10 @@ async def handle_redemption(event: dict) -> bool:
         uid, name = str(event.get("user_id") or ""), event.get("user_name") or "?"
         if not await grant_booster(uid, name, extra["kind"], f"récompense {extra['title']}"):
             await P._resolve_redemption(event.get("id") or "", extra["reward_id"], ok=False)
+            await _chat(full, "failed", name, extra["kind"])
             return True
         await P._resolve_redemption(event.get("id") or "", extra["reward_id"], ok=True)
-        await _say(f"🃏 @{name} s'offre un {KINDS[extra['kind']]['name']} ! " + open_hint(full))
+        await _chat(full, "bought", name, extra["kind"])
         return True
     if not cfg["reward_id"] or reward.get("id") != cfg["reward_id"]:
         return False
@@ -1092,11 +1115,11 @@ async def handle_redemption(event: dict) -> bool:
     from app.services import podium_service as P
     if already:
         await P._resolve_redemption(event.get("id") or "", cfg["reward_id"], ok=False)
-        await _say(f"@{name} tu as déjà eu ton booster pendant ce live : reviens au prochain ! (points remboursés)")
+        await _chat(full, "already", name, cfg["kind"])
         return True
     await grant_booster(uid, name, cfg["kind"], "récompense du jour")
     await P._resolve_redemption(event.get("id") or "", cfg["reward_id"], ok=True)
-    await _say(f"🃏 @{name} reçoit son {KINDS[cfg['kind']]['name']} du live ! " + open_hint(await get_config()))
+    await _chat(full, "live", name, cfg["kind"])
     return True
 
 
