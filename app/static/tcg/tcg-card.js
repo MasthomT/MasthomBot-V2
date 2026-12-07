@@ -178,10 +178,25 @@
       + '<div class="tcg-stat def" style="color:#7ec8ff"><div><small>DÉFENSE</small><b style="color:#fff">' + (+card.defense || 0) + '</b></div>' + SHIELD + '</div>'
       + '</div>'
       + (r === 'unique' && card.signature ? '<div class="tcg-sig">' + esc(card.signature) + '</div>' : '')
-      + '</div></div><div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' : '');
+      + '</div></div><div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' + glitter(card) : '');
     if (opts.tilt !== false) tilt(el);
     sound(el, card);
     return el;
+  }
+
+  // paillettes d'une brillante : des étoiles placées « au hasard », mais toujours au même endroit pour un exemplaire donné
+  const GLINT = ['#ffe27a', '#8fe3ff', '#ff9ee6', '#b9ff9e', '#ffffff'];
+  function glitter(card) {
+    let h = 2166136261;
+    for (const ch of String(card.id || card.title || '') + '#' + (card.serial || 0)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    const rnd = () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296;
+    let out = '';
+    for (let i = 0; i < 22; i++) {
+      const big = i < 5;      // quelques grosses étoiles, beaucoup de petites
+      out += '<i style="left:' + (6 + rnd() * 88).toFixed(1) + '%;top:' + (5 + rnd() * 90).toFixed(1) + '%;--s:calc(var(--w) * ' + (big ? .085 + rnd() * .04 : .035 + rnd() * .035).toFixed(3)
+        + ');--d:' + (2.2 + rnd() * 2.6).toFixed(2) + 's;--dl:-' + (rnd() * 5).toFixed(2) + 's;--g:' + GLINT[i % GLINT.length] + '"></i>';
+    }
+    return '<div class="tcg-glitter">' + out + '</div>';
   }
 
   function tilt(el) {

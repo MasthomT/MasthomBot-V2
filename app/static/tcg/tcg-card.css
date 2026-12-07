@@ -221,6 +221,32 @@
   padding: .2em .65em; border-radius: 99px; color: #0b0d16; background: linear-gradient(90deg, #ffb3ec, #ffe79a, #a8ffd0, #a6e6ff, #d7c2ff);
   box-shadow: 0 0 .6em #fff8, 0 0 0 1px #fff inset; }
 
+/* paillettes des brillantes : petites étoiles qui scintillent un peu partout + poussière qui miroite */
+.tcg-glitter { position: absolute; inset: 0; border-radius: calc(var(--w) * .07); overflow: hidden; pointer-events: none; z-index: 4; }
+.tcg-glitter::before, .tcg-glitter::after { content: ''; position: absolute; inset: 0; mix-blend-mode: screen;
+  background-image: radial-gradient(circle, #fff 0 calc(var(--w) * .0035), transparent calc(var(--w) * .0055)),
+                    radial-gradient(circle, #fff6c8 0 calc(var(--w) * .003), transparent calc(var(--w) * .005)),
+                    radial-gradient(circle, #c8f0ff 0 calc(var(--w) * .003), transparent calc(var(--w) * .005));
+  background-size: calc(var(--w) * .137) calc(var(--w) * .151), calc(var(--w) * .193) calc(var(--w) * .171), calc(var(--w) * .229) calc(var(--w) * .247);
+  background-position: 0 0, calc(var(--w) * .05) calc(var(--w) * .09), calc(var(--w) * .11) calc(var(--w) * .03);
+  animation: tcg-dust 2.6s ease-in-out infinite alternate; }
+.tcg-glitter::after { background-position: calc(var(--w) * .07) calc(var(--w) * .04), calc(var(--w) * .13) calc(var(--w) * .12), calc(var(--w) * .02) calc(var(--w) * .16);
+  animation-delay: -1.3s; }
+@keyframes tcg-dust { from { opacity: .08; } to { opacity: .5; } }
+.tcg-glitter i { position: absolute; width: var(--s); aspect-ratio: 1; opacity: 0; transform: translate(-50%, -50%) scale(0);
+  background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23fff' d='M12 0 C12.8 8 16 11.2 24 12 C16 12.8 12.8 16 12 24 C11.2 16 8 12.8 0 12 C8 11.2 11.2 8 12 0Z'/%3E%3C/svg%3E");
+  filter: drop-shadow(0 0 calc(var(--w) * .008) #fff) drop-shadow(0 0 calc(var(--w) * .022) var(--g));
+  animation: tcg-twinkle var(--d) ease-in-out var(--dl) infinite; }
+@keyframes tcg-twinkle {
+  0%, 100% { opacity: 0; transform: translate(-50%, -50%) scale(0) rotate(0deg); }
+  12% { opacity: 1; }
+  24% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(45deg); }
+  40% { opacity: 0; transform: translate(-50%, -50%) scale(.1) rotate(90deg); } }
+.tcg.locked .tcg-glitter { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tcg-glitter::before, .tcg-glitter::after { animation: none; opacity: .3; }
+  .tcg-glitter i { animation: none; opacity: .8; transform: translate(-50%, -50%) scale(.6) rotate(20deg); } }
+
 /* exemplaire pas encore possédé (collection) */
 .tcg.locked .tcg-face { filter: grayscale(1) brightness(.45); }
 .tcg.locked .tcg-holo, .tcg.locked .tcg-spark, .tcg.locked .tcg-foil { display: none; }
