@@ -692,10 +692,10 @@ async def _retype_people(db, cards: list):
             "UPDATE tcg_cards SET type = $1 WHERE ref = $2 AND type IN ('viewer', 'moderateur') AND type <> $1 "
             "AND NOT EXISTS (SELECT 1 FROM tcg_copies x WHERE x.card_id = tcg_cards.id) "
             "AND NOT EXISTS (SELECT 1 FROM tcg_cards o WHERE o.type = $1 AND o.ref = $2)", (c["type"], c["ref"]))
-    # un modo redevenu simple viewer : sa carte ne reste pas Légendaire
+    # un modo redevenu simple viewer : sa carte ne reste pas Légendaire (sauf rareté fixée à la main dans l'admin)
     for t, cap in RARITY_CAP.items():
         above = RARITY_KEYS[RARITY_KEYS.index(cap) + 1:]
-        cur = await db.execute("SELECT id, rarity FROM tcg_cards WHERE type = $1 AND rarity = ANY($2::text[])", (t, above))
+        cur = await db.execute("SELECT id, rarity FROM tcg_cards WHERE type = $1 AND rarity = ANY($2::text[]) AND NOT rarity_locked", (t, above))
         for r in await cur.fetchall():
             d = BONUS[cap] - BONUS[r["rarity"]]
             await db.execute("UPDATE tcg_cards SET rarity = $1, attack = GREATEST(0, attack + $2), defense = GREATEST(0, defense + $2) WHERE id = $3",
@@ -1095,6 +1095,9 @@ async def update_card(card_id: int, data: dict) -> dict:
         if k == "rarity":
             if v not in RARITY_KEYS:
                 raise ValueError("Rareté inconnue.")
+            if in_range(card["type"], v) != v:
+                lo, hi = RARITY_RANGE[card["type"]]
+                raise ValueError(f"Une carte {card['type']} doit être entre {lo} et {hi}.")
             if card["minted"] > COPIES[v]:
                 raise ValueError(f"Déjà {card['minted']} exemplaires distribués : trop pour la rareté {v}.")
             if v != card["rarity"]:
@@ -1186,7 +1189,7 @@ async def create_card(data: dict, status: str = "draft", proposed_by: str = "") 
     title = str(data.get("title") or "").strip()[:120]
     if not title:
         raise ValueError("Il faut un titre.")
-    rarity = data.get("rarity") if data.get("rarity") in RARITY_KEYS else "rare"
+    rarity = in_range(t, data.get("rarity") if data.get("rarity") in RARITY_KEYS else "rare")
     atk = data.get("attack")
     seed = title + datetime.now().isoformat()
     async with get_db_connection() as db:
@@ -1300,7 +1303,18 @@ QUOTA_STEPS = ("mythique", "legendaire", "epique")
 RARITY_CAP = {"viewer": "epique"}
 
 
+# raretés permises par type, y compris à la main dans l'admin : la série Félix va d'Épique à Mythique
+RARITY_RANGE = {"felix": ("epique", "mythique")}
+
+
+def in_range(type_: str, rarity: str) -> str:
+    lo, hi = RARITY_RANGE.get(type_, ("base", "unique"))
+    i = min(max(RARITY_KEYS.index(rarity), RARITY_KEYS.index(lo)), RARITY_KEYS.index(hi))
+    return RARITY_KEYS[i]
+
+
 def capped(type_: str, rarity: str) -> str:
+    rarity = in_range(type_, rarity)
     cap = RARITY_CAP.get(type_)
     return cap if cap and RARITY_KEYS.index(rarity) > RARITY_KEYS.index(cap) else rarity
 

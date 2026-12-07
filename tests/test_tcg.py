@@ -367,3 +367,9 @@ def test_quotas_ne_montent_jamais_un_viewer_en_legendaire():
              for i in range(20)]
     assert T.plan_rebalance(cards, {"mythique": 0, "legendaire": 50, "epique": 0}) == {}
     assert T.capped("viewer", "mythique") == "epique" and T.capped("moderateur", "legendaire") == "legendaire"
+
+
+def test_serie_felix_entre_epique_et_mythique():
+    assert T.in_range("felix", "rare") == "epique" and T.in_range("felix", "unique") == "mythique"
+    assert T.in_range("felix", "legendaire") == "legendaire" and T.in_range("clip", "base") == "base"
+    assert T.capped("felix", "unique") == "mythique"
