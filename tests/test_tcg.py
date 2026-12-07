@@ -375,20 +375,9 @@ def test_serie_felix_entre_epique_et_mythique():
     assert T.capped("felix", "unique") == "mythique"
 
 
-def test_commande_tcg_explique_le_principe(monkeypatch):
-    import asyncio
+def test_commande_tcg_explique_le_principe():
     from app.services import tcg_boosters as B
-    said = []
-
-    async def fake_say(t): said.append(t)
-
-    async def fake_cfg():
-        import copy as _c
-        return _c.deepcopy(B.DEFAULT_CONFIG)
-
-    monkeypatch.setattr(B, "_say", fake_say)
-    monkeypatch.setattr(B, "get_config", fake_cfg)
-    B._info_last.pop("help", None)
-    assert "tcg" in B.HELP_COMMANDS and "tcg" not in B.INFO_COMMANDS
-    assert len(B.DEFAULT_CONFIG["help_text"]) <= 480
-    assert B.clean_config({"help_text": ""}, B.DEFAULT_CONFIG)["help_text"] == B.DEFAULT_CONFIG["help_text"]
+    from app.services.bot_system_commands_service import definition_of
+    d = definition_of("tcg")
+    assert d and d["default_role"] == "everyone" and len(d["messages"]["help"]) <= 500
+    assert "tcg" not in B.INFO_COMMANDS          # !cartes reste le point perso, !tcg passe par les commandes système

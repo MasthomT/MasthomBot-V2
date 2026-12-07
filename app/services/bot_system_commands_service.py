@@ -440,6 +440,15 @@ SYSTEM_COMMANDS_DEFINITION = [
         "tags": {"confirm": ["{user}", "{choice}"]},
         "messages": {"confirm": ""},
     },
+    {
+        "command_key": "tcg",
+        "label": "TCG : le principe du jeu",
+        "description": "Explique en un message le TCG Fel-X (cartes, boosters, fel-x.icu/boosters). Une fois toutes les 30 s au plus pour tout le t'chat.",
+        "default_name": "tcg",
+        "default_role": "everyone",
+        "tags": {"help": []},
+        "messages": {"help": "🃏 Le TCG Fel-X, c'est le jeu de cartes de la chaîne : plus de 1200 cartes tirées du live (viewers, clips, jeux, emotes, Félix…), de Base à Mythique, et deux 1 of 1 uniques au monde. Tu gagnes des boosters en étant présent sur le live, puis tu les ouvres sur fel-x.icu/boosters, où tu peux aussi échanger avec les autres, recycler tes doubles et compléter tes séries. Plus une carte est rare, moins il en existe : à toi de les dénicher ! Tape !cartes pour voir où tu en es."},
+    },
 ]
 
 ROLES_ORDER = ["everyone", "sub", "vip", "mod", "broadcaster"]

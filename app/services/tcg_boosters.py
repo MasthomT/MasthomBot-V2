@@ -57,11 +57,6 @@ DEFAULT_CONFIG = {
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
     "drop": {"enabled": True, "interval_min": 20, "window_sec": 60, "command": "droptcg"},
     "open_command": "ouvrir",
-    # !tcg : le principe du jeu, en un message (modifiable dans l'admin)
-    "help_text": ("🃏 Le TCG Fel-X, c'est le jeu de cartes de la chaîne : plus de 1200 cartes tirées du live (viewers, clips, jeux, emotes, Félix…), "
-                  "de Base à Mythique, et deux 1 of 1 uniques au monde. Tu gagnes des boosters en étant présent sur le live, puis tu les ouvres "
-                  "sur fel-x.icu/boosters, où tu peux aussi échanger avec les autres, recycler tes doubles et compléter tes séries. Plus une carte "
-                  "est rare, moins il en existe : à toi de les dénicher ! Tape !cartes pour voir où tu en es."),
     "open_window_sec": 30,      # !ouvrir ouvre en live le booster qu'on vient de gagner, dans ce délai (0 = n'importe quand pendant le live)
     # recycler un double : l'exemplaire est détruit (son numéro repart dans les boosters), le viewer gagne des éclats
     "recycle": {"enabled": True, "shards": {"base": 1, "commune": 2, "rare": 5, "epique": 15, "legendaire": 40, "mythique": 100},
@@ -220,8 +215,6 @@ def clean_config(new: dict, current: dict) -> dict:
         q = new["quotas"]
         cfg["quotas"] = {"enabled": bool(q.get("enabled")),
                          **{k: round(max(0.0, min(40.0, float(q.get(k, cfg["quotas"].get(k, 0)) or 0))), 1) for k in T.QUOTA_STEPS}}
-    if "help_text" in new:
-        cfg["help_text"] = (str(new.get("help_text") or "").strip()[:480]) or DEFAULT_CONFIG["help_text"]
     if new.get("open_command"):
         cfg["open_command"] = str(new["open_command"]).strip().lstrip("!").lower()[:25] or "ouvrir"
     return cfg
@@ -903,11 +896,6 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
             await _say(f"@{display} !{cfg['open_command']} marche dans les {w} s après avoir gagné un booster. "
                        f"Tes boosters t'attendent sur fel-x.icu/boosters 🃏")
         return True
-    if word in HELP_COMMANDS:
-        if time.time() - _info_last.get("help", 0) > 30:      # une fois toutes les 30 s pour tout le t'chat
-            _info_last["help"] = time.time()
-            await _say(cfg.get("help_text") or DEFAULT_CONFIG["help_text"])
-        return True
     if word in INFO_COMMANDS:
         await say_status(uid, display)
         return True
@@ -924,7 +912,7 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
 
 
 INFO_COMMANDS = ("cartes",)
-HELP_COMMANDS = ("tcg",)
+HELP_COMMANDS = ("tcg",)       # !tcg est une commande système (admin › Commandes), voir twitch_commands.cmd_tcg
 RANK_COMMANDS = ("collection", "classement")
 
 
