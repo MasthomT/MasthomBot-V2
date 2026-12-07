@@ -228,3 +228,22 @@ def test_citation_par_reponse():
             "reply-parent-display-name": "MiniMoineuh", "reply-parent-user-login": "minimoineuh"}
     assert reply_quote(tags) == ("c'est le jeu ma pauvre Lucette", "MiniMoineuh", "minimoineuh")
     assert reply_quote({}) == ("", "", "")
+
+
+def test_recompenses_en_plus_et_delai_ouvrir():
+    from app.services import tcg_boosters as B
+    cur = __import__("json").loads(__import__("json").dumps(B.DEFAULT_CONFIG))
+    cur["rewards"][0]["reward_id"] = "id-twitch-xl"
+    cfg = B.clean_config({"rewards": [{"enabled": True, "reward_id": "pirate", "title": "XL", "cost": "4000", "kind": "xl", "per_stream": 2},
+                                      {"enabled": False, "title": "", "cost": 0, "kind": "inconnu", "per_stream": ""},
+                                      {"enabled": True, "title": "Deluxe", "cost": 20000, "kind": "deluxe", "per_stream": 0},
+                                      {"enabled": True, "title": "en trop"}],
+                          "open_window_sec": 9999}, cur)
+    r = cfg["rewards"]
+    assert len(r) == 3
+    assert r[0]["reward_id"] == "id-twitch-xl" and r[0]["cost"] == 4000 and r[0]["per_stream"] == 2   # l'id ne vient jamais du formulaire
+    assert r[1]["title"] == "Booster Premium Fel-X" and r[1]["kind"] == "premium" and r[1]["per_stream"] == 1
+    assert r[2]["per_stream"] == 0
+    assert cfg["open_window_sec"] == 600
+    assert "dans les 30 s" in B.open_hint({"open_command": "ouvrir", "open_window_sec": 30})
+    assert "pendant le live" in B.open_hint({"open_command": "ouvrir", "open_window_sec": 0})

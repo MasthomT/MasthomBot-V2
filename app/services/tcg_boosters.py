@@ -40,6 +40,15 @@ CHANCE = {r[0]: r[3] for r in T.RARITIES}
 DEFAULT_CONFIG = {
     "reward": {"enabled": False, "reward_id": "", "title": "Ouvrir un booster Fel-X", "cost": 2000, "kind": "booster",
                "prompt": "Un booster de 5 cartes du TCG Fel-X par live ! Ouvre-le sur fel-x.icu ou avec !ouvrir pendant le live."},
+    # récompenses de points de chaîne en plus : des boosters plus rares, plus chers (limite par live et par viewer gérée par Twitch, 0 = sans limite)
+    "rewards": [
+        {"enabled": False, "reward_id": "", "title": "Booster XL Fel-X", "cost": 3000, "kind": "xl", "per_stream": 1,
+         "prompt": "Un Booster XL du TCG Fel-X : une carte Rare minimum garantie !"},
+        {"enabled": False, "reward_id": "", "title": "Booster Premium Fel-X", "cost": 7500, "kind": "premium", "per_stream": 1,
+         "prompt": "Un Booster Premium du TCG Fel-X : une carte Épique minimum garantie !"},
+        {"enabled": False, "reward_id": "", "title": "Booster Deluxe Fel-X", "cost": 15000, "kind": "deluxe", "per_stream": 1,
+         "prompt": "Un Booster Deluxe du TCG Fel-X : une Épique et une Rare minimum garanties !"},
+    ],
     "podium": {"1": "premium", "2": "xl", "3": "booster"},
     "sub": {"t1": "xl", "t2": "premium", "t3": "deluxe"},
     "trophy": {"Standard": "booster", "Bronze": "booster", "Argent": "xl", "Or": "premium", "Platine": "deluxe", "Diamant": "ultimate"},
@@ -48,6 +57,7 @@ DEFAULT_CONFIG = {
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
     "drop": {"enabled": True, "interval_min": 20, "window_sec": 60, "command": "droptcg"},
     "open_command": "ouvrir",
+    "open_window_sec": 30,      # !ouvrir ouvre en live le booster qu'on vient de gagner, dans ce délai (0 = n'importe quand pendant le live)
     # recycler un double : l'exemplaire est détruit (son numéro repart dans les boosters), le viewer gagne des éclats
     "recycle": {"enabled": True, "shards": {"base": 1, "commune": 2, "rare": 5, "epique": 15, "legendaire": 40, "mythique": 100},
                 "shop": [[30, "booster"], [100, "xl"]]},
@@ -128,6 +138,21 @@ def clean_config(new: dict, current: dict) -> dict:
             "enabled": bool(r.get("enabled")), "kind": kind(r.get("kind")) or "booster",
             "title": str(r.get("title") or cfg["reward"]["title"]).strip()[:45],
             "cost": max(1, min(1_000_000, int(r.get("cost") or 1))), "prompt": str(r.get("prompt") or "").strip()[:200]})
+    if isinstance(new.get("rewards"), list):
+        old = cfg.get("rewards") or DEFAULT_CONFIG["rewards"]
+        out = []
+        for i, r in enumerate(new["rewards"][:len(DEFAULT_CONFIG["rewards"])]):
+            if not isinstance(r, dict):
+                continue
+            base = old[i] if i < len(old) else DEFAULT_CONFIG["rewards"][i]
+            out.append({"enabled": bool(r.get("enabled")), "reward_id": base.get("reward_id", ""),      # l'id vient de Twitch, jamais du formulaire
+                        "title": str(r.get("title") or base["title"]).strip()[:45], "kind": kind(r.get("kind")) or base["kind"],
+                        "cost": max(1, min(1_000_000, int(r.get("cost") or base["cost"]))),
+                        "per_stream": max(0, min(100, int(r.get("per_stream") if r.get("per_stream") not in (None, "") else base["per_stream"]))),
+                        "prompt": str(r.get("prompt") or "").strip()[:200]})
+        cfg["rewards"] = out
+    if "open_window_sec" in new:
+        cfg["open_window_sec"] = max(0, min(600, int(new.get("open_window_sec") or 0)))
     if isinstance(new.get("podium"), dict):
         cfg["podium"] = {p: kind(new["podium"].get(p)) for p in ("1", "2", "3")}
     if isinstance(new.get("sub"), dict):
@@ -275,14 +300,26 @@ async def copies_by_id(copy_ids: list) -> list:
 
 
 # ─────────────────────────── boosters ───────────────────────────
+_just_won: dict = {}         # viewer → (moment, id du booster) : le dernier booster gagné, que !ouvrir peut ouvrir en live
+
+
+def open_hint(cfg: dict) -> str:
+    """Comment ouvrir un booster qu'on vient de gagner (phrase reprise dans les annonces du t'chat)."""
+    w = int(cfg.get("open_window_sec") or 0)
+    return (f"Tape !{cfg['open_command']} dans les {w} s pour l'ouvrir en live, ou ouvre-le sur fel-x.icu/cartes." if w
+            else f"Ouvre-le sur fel-x.icu/cartes ou avec !{cfg['open_command']} pendant le live.")
+
+
 async def grant_booster(owner_id: str, owner_name: str, kind: str, source: str, count: int = 1) -> int:
     if kind not in KINDS or not owner_id or count <= 0:
         return 0
     await ensure_tables()
     async with get_db_connection() as db:
         for _ in range(count):
-            await db.execute("INSERT INTO tcg_boosters (owner_id, owner_name, kind, source) VALUES ($1, $2, $3, $4)",
-                             (str(owner_id), owner_name, kind, source[:40]))
+            row = await (await db.execute("INSERT INTO tcg_boosters (owner_id, owner_name, kind, source) VALUES ($1, $2, $3, $4) RETURNING id",
+                                          (str(owner_id), owner_name, kind, source[:40]))).fetchone()
+            if row:
+                _just_won[str(owner_id)] = (time.time(), row["id"])
     logger.info(f"🎁 [TCG] {owner_name} gagne {count} × {KINDS[kind]['name']} ({source}).")
     return count
 
@@ -527,7 +564,7 @@ async def on_podium(position: int, user_id: str, user_name: str, announce: bool 
     kind = cfg["podium"].get(str(position))
     if not kind or not await grant_booster(user_id, user_name, kind, f"podium {position}"):
         return ""
-    text = f"🃏 +1 {KINDS[kind]['name']} à ouvrir sur fel-x.icu/cartes ou avec !{cfg['open_command']}."
+    text = f"🃏 +1 {KINDS[kind]['name']} ! {open_hint(cfg)}"
     if announce:
         await _say(f"@{user_name} {text}")
     return text
@@ -648,7 +685,8 @@ async def on_trophy(user_id: str, user_name: str, tier: str, label: str) -> str:
         kind = cfg["trophy"].get(tier or "Standard", cfg["trophy"].get("Standard", ""))
         if not kind or not await grant_booster(user_id, user_name, kind, f"trophée {label}"):
             return ""
-        return f"🃏 +1 {KINDS[kind]['name']}"
+        w = int(cfg.get("open_window_sec") or 0)
+        return f"🃏 +1 {KINDS[kind]['name']}" + (f" (!{cfg['open_command']} dans les {w} s pour l'ouvrir en live)" if w else "")
     except Exception as e:
         logger.error(f"❌ [TCG] Booster de trophée non donné à {user_name} : {e}")
         return ""
@@ -657,19 +695,25 @@ async def on_trophy(user_id: str, user_name: str, tier: str, label: str) -> str:
 async def on_sub(user_id: str, user_name: str, tier: str):
     kind = (await get_config())["sub"].get(f"t{tier}")
     if kind:
-        await grant_booster(user_id, user_name, kind, f"sub tier {tier}")
+        if await grant_booster(user_id, user_name, kind, f"sub tier {tier}"):
+            full = await get_config()
+            await _say(f"🃏 @{user_name} +1 {KINDS[kind]['name']} pour le TCG Fel-X ! " + open_hint(full))
 
 
 async def on_gift(user_id: str, user_name: str, count: int):
     kind = tier_kind((await get_config())["gifts"], count)
     if kind:
-        await grant_booster(user_id, user_name, kind, f"{count} subs offerts")
+        if await grant_booster(user_id, user_name, kind, f"{count} subs offerts"):
+            full = await get_config()
+            await _say(f"🃏 @{user_name} +1 {KINDS[kind]['name']} pour le TCG Fel-X ! " + open_hint(full))
 
 
 async def on_bits(user_id: str, user_name: str, bits: int):
     kind = tier_kind((await get_config())["bits"], bits)
     if kind:
-        await grant_booster(user_id, user_name, kind, f"{bits} bits")
+        if await grant_booster(user_id, user_name, kind, f"{bits} bits"):
+            full = await get_config()
+            await _say(f"🃏 @{user_name} +1 {KINDS[kind]['name']} pour le TCG Fel-X ! " + open_hint(full))
 
 
 _raid = {"until": 0.0, "raider": "", "cards": 3}
@@ -686,7 +730,9 @@ async def on_raid(raider_id: str, raider_name: str, viewers: int):
         await grant_booster(raider_id, raider_name, "booster", f"raid de {viewers}", boosters)
         await grant_hidden_cards(raider_id, raider_name, rest, f"raid de {viewers}")
         parts = ([f"{boosters} booster{'s' if boosters > 1 else ''}"] if boosters else []) + ([f"{rest} carte{'s' if rest > 1 else ''} à découvrir"] if rest else [])
-        await _say(f"🃏 Merci pour le raid @{raider_name} ! Tu gagnes {' + '.join(parts)} du TCG Fel-X (fel-x.icu/cartes).")
+        full = await get_config()
+        await _say(f"🃏 Merci pour le raid @{raider_name} ! Tu gagnes {' + '.join(parts)} du TCG Fel-X (fel-x.icu/cartes)."
+                   + (f" !{full['open_command']} dans les {full['open_window_sec']} s pour ouvrir un booster en live !" if boosters and full.get("open_window_sec") else ""))
     if cfg["viewer_cards"]:
         _raid.update(until=time.time() + cfg["window_min"] * 60, raider=raider_name, cards=cfg["viewer_cards"])
         _raid_rewarded.clear()
@@ -715,7 +761,18 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
         await catch_drop(uid, display)
         return True
     if word == cfg["open_command"]:
-        await open_on_stream(uid, display)
+        w = int(cfg.get("open_window_sec") or 0)
+        if not w:
+            await open_on_stream(uid, display)
+            return True
+        at, bid = _just_won.get(uid, (0, None))
+        if bid and time.time() - at <= w:
+            _just_won.pop(uid, None)
+            await open_on_stream(uid, display, bid)
+        elif await _is_live() and time.time() - _info_last.get("open:" + uid, 0) > 60:
+            _info_last["open:" + uid] = time.time()
+            await _say(f"@{display} !{cfg['open_command']} marche dans les {w} s après avoir gagné un booster. "
+                       f"Tes boosters t'attendent sur fel-x.icu/cartes 🃏")
         return True
     if word in INFO_COMMANDS:
         await say_status(uid, display)
@@ -794,7 +851,7 @@ async def draw_giveaway() -> dict:
     g["shown_until"] = time.time() + 15
     if g["winners"]:
         await _say(f"🎉 Giveaway terminé ({len(entries)} participant{'s' if len(entries) > 1 else ''}) ! {g['name']} pour : "
-                   + ", ".join("@" + w for w in g["winners"]) + f" — ouvrez-le sur fel-x.icu/cartes ou avec !{(await get_config())['open_command']} !")
+                   + ", ".join("@" + w for w in g["winners"]) + " — " + open_hint(await get_config()))
     else:
         await _say("🎁 Giveaway terminé… sans participant ! Ce sera pour la prochaine fois.")
     return giveaway_state()
@@ -838,7 +895,7 @@ async def give_everyone(kind: str) -> dict:
     for uid, name in people:
         await grant_booster(uid, name, kind, "cadeau à tous")
     await _say(f"🎁 Cadeau ! Les {len(people)} personnes qui ont discuté dans le t'chat pendant le live reçoivent un {KINDS[kind]['name']} ! "
-               f"Ouvrez-le sur fel-x.icu/cartes ou avec !{(await get_config())['open_command']}.")
+               + open_hint(await get_config()))
     return {"given": len(people), "kind": KINDS[kind]["name"]}
 _info_last: dict = {}
 
@@ -865,7 +922,7 @@ async def say_status(user_id: str, display: str):
     if row["foils"]:
         parts.append(f"✨ {row['foils']} brillante{'s' if row['foils'] > 1 else ''}")
     if packs:
-        parts.append(f"{packs} booster{'s' if packs > 1 else ''} à ouvrir (!{cfg['open_command']})")
+        parts.append(f"{packs} booster{'s' if packs > 1 else ''} à ouvrir sur le site")
     if row["hidden"]:
         parts.append(f"{row['hidden']} carte{'s' if row['hidden'] > 1 else ''} à découvrir")
     await _say(f"🃏 @{display} : " + " · ".join(parts) + " ➜ fel-x.icu/cartes")
@@ -889,8 +946,19 @@ async def _stream_started() -> datetime:
 
 
 async def handle_redemption(event: dict) -> bool:
-    cfg = (await get_config())["reward"]
+    full = await get_config()
+    cfg = full["reward"]
     reward = event.get("reward") or {}
+    extra = next((r for r in full.get("rewards", []) if r.get("reward_id") and r["reward_id"] == reward.get("id")), None)
+    if extra:              # booster plus rare : la limite par live est tenue par Twitch
+        from app.services import podium_service as P
+        uid, name = str(event.get("user_id") or ""), event.get("user_name") or "?"
+        if not await grant_booster(uid, name, extra["kind"], f"récompense {extra['title']}"):
+            await P._resolve_redemption(event.get("id") or "", extra["reward_id"], ok=False)
+            return True
+        await P._resolve_redemption(event.get("id") or "", extra["reward_id"], ok=True)
+        await _say(f"🃏 @{name} s'offre un {KINDS[extra['kind']]['name']} ! " + open_hint(full))
+        return True
     if not cfg["reward_id"] or reward.get("id") != cfg["reward_id"]:
         return False
     uid, name = str(event.get("user_id") or ""), event.get("user_name") or "?"
@@ -905,30 +973,49 @@ async def handle_redemption(event: dict) -> bool:
         return True
     await grant_booster(uid, name, cfg["kind"], "récompense du jour")
     await P._resolve_redemption(event.get("id") or "", cfg["reward_id"], ok=True)
-    await _say(f"🃏 @{name} reçoit son {KINDS[cfg['kind']]['name']} du live ! Ouvre-le sur fel-x.icu/cartes ou tape !{(await get_config())['open_command']}.")
+    await _say(f"🃏 @{name} reçoit son {KINDS[cfg['kind']]['name']} du live ! " + open_hint(await get_config()))
     return True
 
 
-async def push_reward() -> dict:
-    """Crée (ou met à jour) la récompense de points de chaîne sur Twitch."""
+async def _push_one(cfg: dict, per_stream: int, color: str) -> tuple:
+    """Crée ou met à jour une récompense de points sur Twitch. Renvoie (ok, message) ; l'id est noté dans cfg."""
     from app.services import podium_service as P
-    full = await get_config()
-    cfg = full["reward"]
     _, _, broadcaster = P._creds()
-    body = {"title": cfg["title"], "cost": int(cfg["cost"]), "prompt": cfg["prompt"], "is_enabled": bool(cfg["enabled"]),
-            "background_color": "#1B1F2E", "is_max_per_user_per_stream_enabled": True, "max_per_user_per_stream": 1,
-            "should_redemptions_skip_request_queue": False}
-    if cfg["reward_id"]:
+    body = {"title": cfg["title"], "cost": int(cfg["cost"]), "prompt": cfg.get("prompt", ""), "is_enabled": bool(cfg["enabled"]),
+            "background_color": color, "is_max_per_user_per_stream_enabled": per_stream > 0, "should_redemptions_skip_request_queue": False}
+    if per_stream > 0:
+        body["max_per_user_per_stream"] = per_stream
+    status, data = 0, {}
+    if cfg.get("reward_id"):
         status, data = await P._helix("PATCH", "/channel_points/custom_rewards", {"broadcaster_id": broadcaster, "id": cfg["reward_id"]}, body)
         if status == 404:
             cfg["reward_id"] = ""
-    if not cfg["reward_id"]:
+    if not cfg.get("reward_id"):
         status, data = await P._helix("POST", "/channel_points/custom_rewards", {"broadcaster_id": broadcaster}, body)
         if status == 200 and data.get("data"):
             cfg["reward_id"] = data["data"][0]["id"]
-            await save_config(full)
-    ok = status == 200
-    return {"ok": ok, "message": "Récompense à jour sur Twitch." if ok else (data.get("message") or f"Erreur {status}")}
+    return status == 200, (data.get("message") or f"erreur {status}")
+
+
+async def push_reward() -> dict:
+    """Crée (ou met à jour) sur Twitch la récompense « booster du live » et les récompenses de boosters plus rares."""
+    full = await get_config()
+    todo = []
+    if full["reward"]["enabled"] or full["reward"]["reward_id"]:
+        todo.append((full["reward"], 1, "#1B1F2E"))
+    colors = ["#1A4F8F", "#4B2A9A", "#7A1F4F"]
+    for i, r in enumerate(full.get("rewards", [])):
+        if r.get("enabled") or r.get("reward_id"):
+            todo.append((r, int(r.get("per_stream") or 0), colors[i % len(colors)]))
+    errors = []
+    for cfg, per_stream, color in todo:
+        ok, msg = await _push_one(cfg, per_stream, color)
+        if not ok:
+            errors.append(f"« {cfg['title']} » : {msg}")
+    await save_config(full)
+    if not todo:
+        return {"ok": True, "message": "Aucune récompense active."}
+    return {"ok": not errors, "message": "Récompenses à jour sur Twitch." if not errors else " · ".join(errors)}
 
 
 # ─────────────────────────── drops & ouvertures à l'écran ───────────────────────────
@@ -1065,11 +1152,11 @@ async def test_overlay() -> dict:
     return {"drop": cards[5]["title"], "opening": [c["title"] for c in hand], "show": shown["title"]}
 
 
-async def open_on_stream(user_id: str, display: str):
+async def open_on_stream(user_id: str, display: str, booster_id: int | None = None):
     if not await _is_live():
         return
     try:
-        res = await open_booster(user_id)
+        res = await open_booster(user_id, booster_id)
     except ValueError:
         await _say(f"@{display} tu n'as aucun booster à ouvrir. Ils se gagnent avec la récompense de points de chaîne, le podium, les subs et les bits !")
         return

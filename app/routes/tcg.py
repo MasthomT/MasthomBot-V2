@@ -388,7 +388,8 @@ async def admin_config_save(payload: ConfigPayload):
     except (ValueError, TypeError) as e:
         _err(e)
     await B.save_config(cfg)
-    twitch = await B.push_reward() if (cfg["reward"]["enabled"] or cfg["reward"]["reward_id"]) else None
+    active = [cfg["reward"]] + list(cfg.get("rewards") or [])
+    twitch = await B.push_reward() if any(x.get("enabled") or x.get("reward_id") for x in active) else None
     return {"config": await B.get_config(), "twitch": twitch}
 
 
