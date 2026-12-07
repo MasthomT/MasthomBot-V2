@@ -27,6 +27,11 @@ TCG_CONDITIONS = {
 }
 
 
+# trophées TCG retirés à la main (ex. gagnés seulement grâce à un changement de rareté) : ne reviennent pas tout seuls
+REVOKED_TABLE = ("CREATE TABLE IF NOT EXISTS trophy_revoked (twitch_id TEXT NOT NULL, trophy_id INTEGER NOT NULL, "
+                 "revoked_at TIMESTAMPTZ NOT NULL DEFAULT now(), reason TEXT NOT NULL DEFAULT '', PRIMARY KEY (twitch_id, trophy_id))")
+
+
 async def trophy_booster(twitch_id, username: str, tier: str, label: str) -> str:
     from app.services import tcg_boosters
     return await tcg_boosters.on_trophy(str(twitch_id), username, tier or "Standard", label)
@@ -96,12 +101,25 @@ async def auto_trophy_routine():
                         target_val = 1
                     
                     if c_type in TCG_CONDITIONS:
+                        await conn.execute(REVOKED_TABLE)
                         c_elig = await conn.execute(f"""
                             SELECT twitch_id, username FROM viewers
                             WHERE twitch_id IN ({TCG_CONDITIONS[c_type]})
                             AND twitch_id NOT IN (SELECT twitch_id FROM viewer_trophies WHERE trophy_id = $1)
+                            AND twitch_id NOT IN (SELECT twitch_id FROM trophy_revoked WHERE trophy_id = $1)
                         """, (t_id, c_val))
-                        for v in await c_elig.fetchall():
+                        elig = list(await c_elig.fetchall())
+                        # trophée retiré à la main : il ne revient qu'avec des cartes obtenues APRÈS le retrait
+                        if "cp." in TCG_CONDITIONS[c_type]:
+                            c_rev = await conn.execute("SELECT r.twitch_id, r.revoked_at, v.username FROM trophy_revoked r JOIN viewers v ON v.twitch_id = r.twitch_id "
+                                                       "WHERE r.trophy_id = $1 AND r.twitch_id NOT IN (SELECT twitch_id FROM viewer_trophies WHERE trophy_id = $1)", (t_id,))
+                            for rv in await c_rev.fetchall():
+                                q = "SELECT 1 WHERE $1::int IS NOT NULL AND EXISTS (" + TCG_CONDITIONS[c_type].replace(
+                                    _SHOWN, f"{_SHOWN} AND cp.obtained_at > $3::timestamptz AND cp.owner_id = $4::text", 1) + ")"
+                                if await (await conn.execute(q, (t_id, c_val, rv["revoked_at"], rv["twitch_id"]))).fetchone():
+                                    await conn.execute("DELETE FROM trophy_revoked WHERE twitch_id = $1 AND trophy_id = $2", (rv["twitch_id"], t_id))
+                                    elig.append({"twitch_id": rv["twitch_id"], "username": rv["username"]})
+                        for v in elig:
                             await conn.execute("INSERT INTO viewer_trophies (twitch_id, trophy_id) VALUES ($1, $2)", (v['twitch_id'], t_id))
                             winners.append({"twitch_id": v['twitch_id'], "username": v['username'], "rule": dict(rule)})
                         continue
