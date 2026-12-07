@@ -104,6 +104,9 @@ async def ensure_tables():
         # carte Champion : le viewer dont elle montre le portrait (champion du moment)
         await db.execute("ALTER TABLE tcg_cards ADD COLUMN IF NOT EXISTS holder_id TEXT")
         # combien de fois chaque emote de la chaîne passe dans le t'chat (compté depuis l'arrivée des cartes Emote)
+        # cartes supprimées à la main : la synchronisation ne les recrée plus jamais
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_banned (type TEXT NOT NULL, ref TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', "
+                         "banned_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (type, ref))")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_emote_uses (emote_id TEXT PRIMARY KEY, uses INTEGER NOT NULL DEFAULT 0, "
                          "updated_at TIMESTAMPTZ NOT NULL DEFAULT now())")
     _ready = True
@@ -709,7 +712,7 @@ async def sync_viewers() -> dict:
     bid = settings.TWITCH_BROADCASTER_ID
     async with aiohttp.ClientSession() as s:
         cards = await _viewer_cards(s, bid)
-    counts = {"new": 0, "updated": 0, "frozen": 0}
+    counts = {"new": 0, "updated": 0, "frozen": 0, "banned": 0}
     async with get_db_connection() as db:
         await _retype_people(db, cards)
         locked = await _locked_rarities(db)
@@ -778,6 +781,8 @@ async def _upsert(db, card: dict):
     cur = await db.execute("SELECT id, status, rarity_locked, edited FROM tcg_cards WHERE type = $1 AND ref = $2", (card["type"], card["ref"]))
     row = await cur.fetchone()
     info = json.dumps(card.get("info", []), ensure_ascii=False)
+    if not row and await _is_banned(db, card["type"], card["ref"]):
+        return "banned"
     if not row:
         await db.execute(
             "INSERT INTO tcg_cards (type, ref, title, subtitle, image, avatar, info, flavor, link, link_label, signature, "
@@ -798,6 +803,31 @@ async def _upsert(db, card: dict):
     vals.append(row["id"])
     await db.execute(f"UPDATE tcg_cards SET {', '.join(sets)} WHERE id = ${len(vals)}", tuple(vals))
     return "updated"
+
+
+async def _is_banned(db, type_: str, ref: str) -> bool:
+    """Carte supprimée à la main (ou sa Full Art) : on ne la recrée pas."""
+    refs = [ref, ref[3:]] if (ref or "").startswith("fa-") else [ref]
+    types = [type_] + (["viewer", "moderateur"] if type_ in PEOPLE else [])     # un viewer devenu modo reste banni
+    cur = await db.execute("SELECT 1 FROM tcg_banned WHERE type = ANY($1::text[]) AND ref = ANY($2::text[])", (types, refs))
+    return await cur.fetchone() is not None
+
+
+async def ban_card(type_: str, ref: str, title: str = ""):
+    await ensure_tables()
+    async with get_db_connection() as db:
+        await db.execute("INSERT INTO tcg_banned (type, ref, title) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", (type_, str(ref), title))
+
+
+async def unban_card(type_: str, ref: str):
+    async with get_db_connection() as db:
+        await db.execute("DELETE FROM tcg_banned WHERE type = $1 AND ref = $2", (type_, str(ref)))
+
+
+async def list_banned() -> list:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        return [dict(r) for r in await (await db.execute("SELECT type, ref, title, banned_at FROM tcg_banned ORDER BY banned_at DESC")).fetchall()]
 
 
 async def _locked_rarities(db) -> dict:
@@ -981,7 +1011,7 @@ async def sync_all() -> dict:
                 link=f"https://www.twitch.tv/{u['login']}", link_label="Chaîne",
                 rarity=prar[k], score=p["followers"], attack=power(pf[k], prar[k], k + "a"), defense=power(pr[k], prar[k], k + "d")))
 
-        counts = {"new": 0, "updated": 0, "frozen": 0}
+        counts = {"new": 0, "updated": 0, "frozen": 0, "banned": 0}
         async with get_db_connection() as db:
             await _retype_people(db, viewer_cards)
             locked = await _locked_rarities(db)
@@ -1164,7 +1194,13 @@ async def create_card(data: dict, status: str = "draft", proposed_by: str = "") 
 
 
 async def delete_card(card_id: int):
+    """Supprime la carte. Une carte générée par la synchronisation (ref) est mise sur liste noire : elle ne reviendra pas."""
+    await ensure_tables()
     async with get_db_connection() as db:
+        row = await (await db.execute("SELECT type, ref, title FROM tcg_cards WHERE id = $1", (card_id,))).fetchone()
+        if row and row["ref"]:
+            await db.execute("INSERT INTO tcg_banned (type, ref, title) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+                             (row["type"], row["ref"], row["title"]))
         await db.execute("DELETE FROM tcg_cards WHERE id = $1", (card_id,))
 
 

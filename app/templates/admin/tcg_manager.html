@@ -71,6 +71,11 @@
             </div>
             <div id="grid" class="flex flex-wrap gap-x-5 gap-y-7 justify-center"></div>
             <div class="text-center mt-6"><button class="btn hidden" id="btnMore">Voir plus</button></div>
+            <details class="panel rounded-2xl p-4 mt-6" id="bannedBox">
+                <summary class="font-black text-white cursor-pointer"><i class="fas fa-ban text-red-400 mr-1"></i>Cartes supprimées (ne reviennent plus) <span id="bannedN" class="text-slate-400 text-xs"></span></summary>
+                <p class="text-[11px] text-slate-500 mt-2">Une carte supprimée n'est plus jamais recréée par la synchronisation (ni sa Full Art ; pour une personne, ni sa carte Viewer ou Modérateur). « Autoriser » la laisse revenir à la prochaine synchronisation.</p>
+                <div id="bannedList" class="mt-2 text-sm"></div>
+            </details>
         </section>
 
         <section id="tab-prop" class="hidden">
@@ -420,9 +425,9 @@
     }
     async function refreshCard(id) { await loadCards(); await loadOverview(); if (all.find(c => c.id === id)) openCard(id); }
     async function del() {
-        if (!confirm('Supprimer définitivement cette carte ?')) return;
+        if (!confirm('Supprimer définitivement cette carte ? Elle ne sera plus jamais recréée par la synchronisation.')) return;
         await api('/admin/api/tcg/cards/' + cur.id, { method: 'DELETE' });
-        $('drawer').classList.add('closed'); await loadCards(); loadOverview();
+        $('drawer').classList.add('closed'); await loadCards(); loadOverview(); loadBanned().catch(() => {});
     }
     async function loadCopies() {
         const list = (await api('/admin/api/tcg/cards/' + cur.id + '/copies')).copies;
@@ -569,6 +574,20 @@
         alert('Réglages enregistrés.' + (j.twitch ? '\nTwitch : ' + j.twitch.message : ''));
         qLoad().catch(() => {});
     };
+    // ── cartes supprimées (liste noire) ──
+    async function loadBanned() {
+        const list = (await api('/admin/api/tcg/banned')).banned;
+        $('bannedN').textContent = '(' + list.length + ')';
+        $('bannedList').innerHTML = list.length ? '<table class="w-full">' + list.map(b => '<tr class="border-t border-slate-800"><td class="py-1">' + esc(b.title || b.ref)
+            + '</td><td class="text-slate-400">' + esc(b.type) + '</td><td class="text-slate-500 font-mono text-xs">' + esc(b.ref) + '</td><td class="text-right"><button class="btn" data-unban="'
+            + esc(b.type) + '|' + esc(b.ref) + '">Autoriser</button></td></tr>').join('') + '</table>' : '<p class="text-slate-500">Aucune.</p>';
+        $('bannedList').querySelectorAll('[data-unban]').forEach(b => b.onclick = async () => {
+            const [type, ref] = b.dataset.unban.split('|');
+            if (!confirm('Autoriser cette carte à revenir à la prochaine synchronisation ?')) return;
+            await send('POST', '/admin/api/tcg/banned/remove', { type, ref }); loadBanned();
+        });
+    }
+    loadBanned().catch(() => {});
     // ── quotas de rareté ──
     const RN = { mythique: 'Mythique', legendaire: 'Légendaire', epique: 'Épique', rare: 'Rare', unique: '1 of 1' };
     const steps = st => Object.entries(st || {}).map(([k, n]) => n + ' ' + k.split('→').map(r => RN[r] || r).join(' → ')).join(', ');

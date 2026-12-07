@@ -332,3 +332,31 @@ def test_quotas_respectent_verrou_numeros_et_full_art():
     assert 97 not in moves and 96 not in moves and moves.get(95) == "mythique"
     moves = T.plan_rebalance(cards, {"mythique": 0, "legendaire": 12, "epique": 0})
     assert moves.get(89) == "legendaire" and moves.get(201) == "mythique"         # la Full Art suit sa carte
+
+
+def test_carte_supprimee_ne_revient_pas():
+    import asyncio
+
+    class FakeDB:
+        def __init__(self, banned): self.banned, self.inserted = banned, []
+        async def execute(self, sql, args=()):
+            db = self
+            class Cur:
+                async def fetchone(self_):
+                    if sql.startswith("SELECT id, status"):
+                        return None
+                    if "tcg_banned" in sql:
+                        types, refs = args
+                        return {"x": 1} if any((t, r) in db.banned for t in types for r in refs) else None
+            if sql.startswith("INSERT INTO tcg_cards"):
+                db.inserted.append(args[1])
+            return Cur()
+
+    card = {"type": "clipper", "ref": "42", "title": "X", "attack": 1, "defense": 1, "rarity": "base"}
+    db = FakeDB({("clipper", "42")})
+    assert asyncio.run(T._upsert(db, card)) == "banned" and not db.inserted
+    assert asyncio.run(T._upsert(db, {**card, "ref": "fa-42"})) == "banned"          # ni sa Full Art
+    db = FakeDB({("viewer", "7")})
+    assert asyncio.run(T._upsert(db, {**card, "type": "moderateur", "ref": "7"})) == "banned"   # viewer devenu modo
+    db = FakeDB(set())
+    assert asyncio.run(T._upsert(db, card)) == "new" and db.inserted == ["42"]

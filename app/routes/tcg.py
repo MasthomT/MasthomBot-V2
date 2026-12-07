@@ -621,3 +621,20 @@ async def admin_quotas_apply():
     q = (await B.get_config())["quotas"]
     r = await T.rebalance_rarities({k: q.get(k) for k in T.QUOTA_STEPS})
     return {**await T.rarity_shares(), "result": {"moved": r["moved"], "steps": r["steps"]}}
+
+
+# ─────────────── cartes supprimées : ne reviennent plus ───────────────
+@admin_router.get("/admin/api/tcg/banned")
+async def admin_banned():
+    return {"banned": await T.list_banned()}
+
+
+class BanPayload(BaseModel):
+    type: str
+    ref: str
+
+
+@admin_router.post("/admin/api/tcg/banned/remove")
+async def admin_unban(body: BanPayload):
+    await T.unban_card(body.type, body.ref)
+    return {"banned": await T.list_banned()}
