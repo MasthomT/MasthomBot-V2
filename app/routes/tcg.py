@@ -491,6 +491,13 @@ async def admin_test_overlay():
         _err(e)
 
 
+@admin_router.post("/admin/api/tcg/test-god-pack")
+async def admin_test_god_pack():
+    """Animation « GOD PACK ! » à l'écran, sans rien donner à personne."""
+    B.god_reveal("Test", "xl")
+    return {"status": "ok"}
+
+
 @admin_router.post("/admin/api/tcg/drop")
 async def admin_drop_now():
     d = await B.start_drop()

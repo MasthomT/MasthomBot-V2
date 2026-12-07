@@ -216,9 +216,9 @@
   }
 
   // ── Booster Fel-X : sachet en film holographique, Félix (chat noir aux yeux vert clair) assis devant un halo ──
-  const KINDS = { booster: 'Booster', xl: 'Booster XL', premium: 'Premium', deluxe: 'Deluxe', ultimate: 'Ultimate' };
+  const KINDS = { booster: 'Booster', xl: 'Booster XL', premium: 'Premium', deluxe: 'Deluxe', ultimate: 'Ultimate', god: 'GOD PACK' };
   const KCOL = { booster: ['#e3e9f2', '#6d7685', '#20242c'], xl: ['#5cb2ff', '#1a4f8f', '#0a1a30'], premium: ['#b88cff', '#4b2a9a', '#170c30'],
-                 deluxe: ['#ff9ad8', '#8a2a6a', '#2a0b20'], ultimate: ['#ffd25a', '#8a5a08', '#2a1a04'] };
+                 deluxe: ['#ff9ad8', '#8a2a6a', '#2a0b20'], ultimate: ['#ffd25a', '#8a5a08', '#2a1a04'], god: ['#e6c77d', '#6b5424', '#0b0b0d'] };
   const NS = 'http://www.w3.org/2000/svg';
 
   // Dégradés partagés, posés une seule fois dans la page (un <defs> dans un élément masqué casse les dégradés).
@@ -304,7 +304,7 @@
       + '<div class="tcgb-head">FEL-X <i>✦</i> TCG</div>'
       + '<div class="tcgb-title"><b>FEL-X</b><small>TRADING CARD GAME</small></div>'
       + '<div class="tcgb-kind"><span>' + KINDS[k] + '</span></div>'
-      + '<div class="tcgb-foot">5 CARTES · SAISON 1</div>'
+      + '<div class="tcgb-foot">' + (k === 'god' ? '5 MYTHIQUES · ÉDITION NOIRE' : '5 CARTES · SAISON 1') + '</div>'
       + '<div class="tcgb-notch l"></div><div class="tcgb-notch r"></div>'
       + '<div class="tcgb-sheen"></div><div class="tcgb-shine"></div></div>';
     let peek = '';

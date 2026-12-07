@@ -30,7 +30,10 @@ KINDS = {
     "premium":  {"name": "Booster Premium",  "guarantee": ["epique"]},
     "deluxe":   {"name": "Booster Deluxe",   "guarantee": ["epique", "rare"]},
     "ultimate": {"name": "Booster Ultimate", "guarantee": ["legendaire"]},
+    # God Pack : 0,3 % des boosters achetés avec des subs ou des bits ; que des Mythiques, et le SEUL booster où une 1 of 1 peut sortir
+    "god":      {"name": "God Pack",         "guarantee": []},
 }
+GOD_SLOT = "god"           # carte de God Pack : Mythique, ou 1 of 1 avec une petite chance
 CARDS_PER_BOOSTER = 5
 RECYCLABLE = ("base", "commune", "rare", "epique", "legendaire", "mythique")      # une 1 of 1 n'a jamais de double
 TROPHY_TIERS = ("Standard", "Bronze", "Argent", "Or", "Platine", "Diamant")
@@ -57,6 +60,9 @@ DEFAULT_CONFIG = {
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
     "drop": {"enabled": True, "interval_min": 20, "window_sec": 60, "command": "droptcg"},
     "open_command": "ouvrir",
+    # God Pack : chance (%) qu'un booster gagné avec un sub, des subs offerts ou des bits soit un God Pack,
+    # et chance (%) pour chacune de ses 5 cartes d'être une 1 of 1 au lieu d'une Mythique
+    "god_pack": {"chance": 0.3, "unique_chance": 1.0},
     # messages du t'chat quand un viewer prend une récompense booster (Récompenses › Boosters TCG) ; vide = pas de message
     # variables : {user} (pseudo), {booster} (nom du booster), {hint} (comment l'ouvrir)
     "chat_messages": {
@@ -237,6 +243,10 @@ def clean_config(new: dict, current: dict) -> dict:
         q = new["quotas"]
         cfg["quotas"] = {"enabled": bool(q.get("enabled")),
                          **{k: round(max(0.0, min(40.0, float(q.get(k, cfg["quotas"].get(k, 0)) or 0))), 1) for k in T.QUOTA_STEPS}}
+    if isinstance(new.get("god_pack"), dict):
+        g = new["god_pack"]
+        cfg["god_pack"] = {"chance": round(max(0.0, min(100.0, float(g.get("chance", cfg["god_pack"]["chance"]) or 0))), 2),
+                           "unique_chance": round(max(0.0, min(100.0, float(g.get("unique_chance", cfg["god_pack"]["unique_chance"]) or 0))), 2)}
     if new.get("open_command"):
         cfg["open_command"] = str(new["open_command"]).strip().lstrip("!").lower()[:25] or "ouvrir"
     return cfg
@@ -248,8 +258,11 @@ async def save_config(cfg: dict):
 
 
 # ─────────────────────────── tirage ───────────────────────────
-def pick_rarity(minimum: str = "base", rng=random) -> str:
-    allowed = ORDER[ORDER.index(minimum):]
+def pick_rarity(minimum: str = "base", rng=random, unique_chance: float = 1.0) -> str:
+    """Rareté d'une carte. Les 1 of 1 ne sortent QUE des God Packs (emplacement GOD_SLOT)."""
+    if minimum == GOD_SLOT:
+        return "unique" if rng.random() * 100 < unique_chance else "mythique"
+    allowed = [r for r in ORDER[ORDER.index(minimum):] if r != "unique"] or ["mythique"]
     total = sum(CHANCE[r] for r in allowed)
     x = rng.random() * total
     for r in allowed:
@@ -261,6 +274,8 @@ def pick_rarity(minimum: str = "base", rng=random) -> str:
 
 def booster_slots(kind: str) -> list:
     """Rareté minimale de chacune des 5 cartes (les garanties en dernier : la meilleure carte arrive à la fin)."""
+    if kind == "god":
+        return [GOD_SLOT] * CARDS_PER_BOOSTER
     g = KINDS[kind]["guarantee"]
     return ["base"] * (CARDS_PER_BOOSTER - len(g)) + list(reversed(g))
 
@@ -370,12 +385,13 @@ async def _mint(db, card_id: int, owner_id: str, owner_name: str, source: str, r
 async def draw_cards(owner_id: str, owner_name: str, minimums: list, source: str, revealed: bool) -> list:
     """Tire une carte par rareté minimale et crée les exemplaires. Renvoie les copy_id."""
     foil = await foil_chance()
+    uc = float(((await get_config()).get("god_pack") or {}).get("unique_chance", 1.0)) if GOD_SLOT in minimums else 0.0
     async with _lock:
         async with get_db_connection() as db:
             pool = await _pool(db)
             ids, used = [], set()
             for m in minimums:
-                card_id = _take(pool, pick_rarity(m), used_types=used)
+                card_id = _take(pool, pick_rarity(m, unique_chance=uc), used_types=used)
                 if card_id is None:
                     break
                 ids.append(await _mint(db, card_id, owner_id, owner_name, source, revealed, foil))
@@ -836,28 +852,38 @@ async def on_trophy(user_id: str, user_name: str, tier: str, label: str) -> str:
         return ""
 
 
+async def _paid_booster(user_id: str, user_name: str, kind: str, source: str):
+    """Booster acheté avec un sub, des subs offerts ou des bits : petite chance que ce soit un God Pack."""
+    full = await get_config()
+    god = random.random() * 100 < float((full.get("god_pack") or {}).get("chance", 0.3))
+    won = kind
+    if god:
+        kind, source = "god", f"God Pack ({source})"
+    if await grant_booster(user_id, user_name, kind, source):
+        if god:
+            logger.info(f"🌈 [TCG] GOD PACK pour {user_name} ({source})")
+            god_reveal(user_name, won)
+            await _say(f"🌈✨ GOD PACK !!! @{user_name} décroche un God Pack : que des Mythiques… et peut-être une 1 of 1 ! " + open_hint(full))
+        else:
+            await _say(f"🃏 @{user_name} +1 {KINDS[kind]['name']} pour le TCG Fel-X ! " + open_hint(full))
+
+
 async def on_sub(user_id: str, user_name: str, tier: str):
     kind = (await get_config())["sub"].get(f"t{tier}")
     if kind:
-        if await grant_booster(user_id, user_name, kind, f"sub tier {tier}"):
-            full = await get_config()
-            await _say(f"🃏 @{user_name} +1 {KINDS[kind]['name']} pour le TCG Fel-X ! " + open_hint(full))
+        await _paid_booster(user_id, user_name, kind, f"sub tier {tier}")
 
 
 async def on_gift(user_id: str, user_name: str, count: int):
     kind = tier_kind((await get_config())["gifts"], count)
     if kind:
-        if await grant_booster(user_id, user_name, kind, f"{count} subs offerts"):
-            full = await get_config()
-            await _say(f"🃏 @{user_name} +1 {KINDS[kind]['name']} pour le TCG Fel-X ! " + open_hint(full))
+        await _paid_booster(user_id, user_name, kind, f"{count} subs offerts")
 
 
 async def on_bits(user_id: str, user_name: str, bits: int):
     kind = tier_kind((await get_config())["bits"], bits)
     if kind:
-        if await grant_booster(user_id, user_name, kind, f"{bits} bits"):
-            full = await get_config()
-            await _say(f"🃏 @{user_name} +1 {KINDS[kind]['name']} pour le TCG Fel-X ! " + open_hint(full))
+        await _paid_booster(user_id, user_name, kind, f"{bits} bits")
 
 
 _raid = {"until": 0.0, "raider": "", "cards": 3}
@@ -1172,7 +1198,15 @@ async def push_reward() -> dict:
 
 
 # ─────────────────────────── drops & ouvertures à l'écran ───────────────────────────
-overlay = {"drop": None, "opening": None, "queue": [], "seq": 0, "show": None, "shows": []}
+overlay = {"drop": None, "opening": None, "queue": [], "seq": 0, "show": None, "shows": [], "god": None, "gods": []}
+GOD_SEC = 11          # révélation d'un God Pack à l'écran (le booster gagné se secoue puis devient un God Pack)
+
+
+def god_reveal(owner: str, from_kind: str):
+    """Animation « GOD PACK ! » sur l'overlay : le booster qu'on aurait eu se secoue et laisse place au God Pack."""
+    overlay["seq"] += 1
+    k = from_kind if from_kind in KINDS and from_kind != "god" else "booster"
+    overlay["gods"].append({"id": overlay["seq"], "owner": owner, "from": {"kind": k, "name": KINDS[k]["name"]}})
 SHOW_RARITIES = ("rare", "epique", "legendaire", "mythique", "unique")   # cartes qu'un viewer peut montrer sur le stream
 SHOW_SEC = 10          # durée à l'écran
 SHOW_COOLDOWN = 60     # une carte par minute et par viewer
@@ -1348,8 +1382,17 @@ def overlay_state() -> dict:
     d = overlay["drop"]
     if d and now > d["until"]:
         overlay["drop"] = d = None
+    gd = overlay["god"]
+    if gd and now > gd["until"]:
+        overlay["god"] = gd = None
+    if not gd and overlay["gods"]:
+        overlay["god"] = gd = {**overlay["gods"].pop(0), "until": now + GOD_SEC}
     op = overlay["opening"]
-    if (not op or now > op["until"]) and overlay["queue"]:
+    if gd and op and now > op["until"]:          # la révélation du God Pack passe avant l'ouverture suivante
+        overlay["opening"] = op = None
+    if gd:
+        pass
+    elif (not op or now > op["until"]) and overlay["queue"]:
         nxt = overlay["queue"].pop(0)
         overlay["opening"] = op = {**nxt, "until": now + 18}   # déchirure (~4 s) + 5 cartes retournées + temps pour les voir
     elif op and now > op["until"]:
@@ -1366,7 +1409,8 @@ def overlay_state() -> dict:
     return {"drop": drop, "opening": op and {k: op[k] for k in ("id", "booster", "owner", "cards")},
             "show": sh and {"id": sh["id"], "owner": sh["owner"], "card": sh["card"], "left": max(0, round(sh["until"] - now))},
             "giveaway": (lambda gs: gs if gs and not gs.get("over") else None)(giveaway_state()),
-            "foil_hour": (lambda fh: fh if fh["active"] else None)(foil_hour_state())}
+            "foil_hour": (lambda fh: fh if fh["active"] else None)(foil_hour_state()),
+            "god": gd and {"id": gd["id"], "owner": gd["owner"], "from": gd["from"]}}
 
 
 async def drop_routine():

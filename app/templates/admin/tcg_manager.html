@@ -212,6 +212,16 @@
                     <div><label class="lbl">Éclats des viewers (modifiable)</label><div id="shardList" class="text-xs max-h-60 overflow-y-auto"></div></div>
                 </div>
                 <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white"><i class="fas fa-rainbow text-rose-300 mr-1"></i>God Pack</h3>
+                    <p class="text-[11px] text-slate-500">Un booster gagné avec un <b>sub</b>, des <b>subs offerts</b> ou des <b>bits</b> a une petite chance d'être un <b>God Pack</b> : 5 cartes Mythiques. C'est le <b>seul</b> booster où une <b>1 of 1</b> peut sortir (jamais dans les autres boosters ni les drops). S'il n'y a plus de 1 of 1 libre, la carte reste Mythique.</p>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div><label class="lbl">Chance d'un God Pack (%)</label><input type="number" min="0" max="100" step="0.1" class="inp" data-c="god_pack.chance"></div>
+                        <div><label class="lbl">Chance de 1 of 1, par carte du God Pack (%)</label><input type="number" min="0" max="100" step="0.1" class="inp" data-c="god_pack.unique_chance"></div>
+                    </div>
+                    <div class="flex items-center gap-3"><button type="button" id="btnGodTest" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold"><i class="fas fa-play mr-1 text-amber-300"></i>Tester l'animation à l'écran</button>
+                        <span id="godTestMsg" class="text-[11px] text-slate-500">Rien n'est donné : seulement l'animation sur l'overlay.</span></div>
+                </div>
+                <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-wand-magic-sparkles text-pink-300 mr-1"></i>Cartes brillantes</h3>
                     <p class="text-[11px] text-slate-500">À chaque carte tirée (booster, drop, raid), une chance qu'elle sorte en version brillante : film arc-en-ciel et badge ✦. Jamais pour la 1 of 1. Le recyclage automatique « tout recycler » ne touche jamais aux brillantes. 0 = désactivé.</p>
                     <div class="grid grid-cols-2 gap-3">
@@ -704,6 +714,7 @@
         $('btnFoilStop').classList.toggle('hidden', !on);
         $('btnFoilHour').innerHTML = '<i class="fas fa-wand-magic-sparkles mr-1"></i>' + (on ? 'Relancer (repart à zéro)' : "Lancer l'heure brillante");
     }
+    $('btnGodTest').onclick = async () => { await send('POST', '/admin/api/tcg/test-god-pack'); $('godTestMsg').textContent = 'Animation lancée sur l\'overlay ✓'; };
     async function fhLoad() { fh = await api('/admin/api/tcg/foil-hour'); fhAt = Date.now(); fhShow(); }
     $('btnFoilHour').onclick = async () => {
         if (!confirm("Lancer l'heure brillante maintenant ? Une annonce part dans le t'chat.")) return;
