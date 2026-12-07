@@ -292,20 +292,6 @@ class ChatCommandsMixin:
         if reply:
             await safe_send(ctx.channel, reply)
 
-    _tcg_help_at = 0.0
-
-    @commands.command(name='tcg')
-    async def cmd_tcg(self, ctx):
-        """!tcg : le principe du TCG Fel-X (texte réglé dans l'admin › Commandes). Une fois toutes les 30 s pour tout le t'chat."""
-        import time
-        if time.time() - type(self)._tcg_help_at < 30:
-            return
-        type(self)._tcg_help_at = time.time()
-        from app.services.bot_system_commands_service import msg as syscmd_msg
-        text = await syscmd_msg("tcg", "help")
-        if text:
-            await safe_send(ctx.channel, text)
-
     @commands.command(name='moment')
     async def cmd_moment(self, ctx, *, content: str = None):
         """!moment <description> : un modérateur propose une carte Moment du TCG (validée ensuite dans l'admin › Cartes)."""

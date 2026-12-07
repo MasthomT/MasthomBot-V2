@@ -375,9 +375,6 @@ def test_serie_felix_entre_epique_et_mythique():
     assert T.capped("felix", "unique") == "mythique"
 
 
-def test_commande_tcg_explique_le_principe():
+def test_tcg_nest_plus_le_point_perso():
     from app.services import tcg_boosters as B
-    from app.services.bot_system_commands_service import definition_of
-    d = definition_of("tcg")
-    assert d and d["default_role"] == "everyone" and len(d["messages"]["help"]) <= 500
-    assert "tcg" not in B.INFO_COMMANDS          # !cartes reste le point perso, !tcg passe par les commandes système
+    assert "tcg" not in B.INFO_COMMANDS          # !cartes reste le point perso ; !tcg est une commande personnalisée

@@ -106,7 +106,7 @@
                     {% endfor %}
                     <span id="cmd-count" class="ml-auto text-xs text-slate-500 font-bold"></span>
                 </div>
-                <div id="commands-list" class="space-y-3"></div>
+                <div id="commands-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
                 <div id="empty-state" class="hidden config-card p-16 rounded-3xl text-center opacity-40">
                     <i class="fas fa-terminal text-5xl mb-4 text-slate-500 block"></i>
                     <p class="text-slate-400 font-bold">Aucune commande trouvée</p>
@@ -639,11 +639,9 @@ function renderCommands() {
     document.getElementById('cmd-count').textContent = `${filtered.length} commande(s)`;
     const list = document.getElementById('commands-list');
     document.getElementById('empty-state').classList.toggle('hidden', filtered.length > 0);
+    // même présentation que les commandes système : une carte compacte par commande (clic = modifier)
+    const CUSTOM_ROLE = { viewer: ['Tous', 'slate-400'], sub: ['Abonnés', 'emerald-400'], vip: ['VIP', 'amber-400'], mod: ['Modérateurs', 'blue-400'], admin: ['Broadcaster', 'rose-400'] };
     list.innerHTML = filtered.map(c => {
-        const tc = TYPE_COLORS[c.type]||'slate';
-        const sched = c.active_from && c.active_until
-            ? `<span class="text-[10px] font-bold text-slate-500"><i class="fas fa-clock mr-1"></i>${c.active_from.slice(0,5)}–${c.active_until.slice(0,5)}</span>` : '';
-        
         let previewText = c.response || '';
         if (c.type === 'multi' || previewText.startsWith('{')) {
             try {
@@ -656,38 +654,27 @@ function renderCommands() {
                 previewText = parts.join(' | ') || 'Action silencieuse';
             } catch(e) {}
         }
-
+        const label = c.description || previewText;
+        const [roleLabel, roleColor] = CUSTOM_ROLE[c.min_role] || [c.min_role, 'slate-400'];
+        const aliases = (c.aliases || '').split(',').map(a => a.trim()).filter(Boolean);
+        const esc = t => String(t || '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
         return `
-        <div class="cmd-row config-card p-5 rounded-2xl border transition-all ${c.is_active?'':'opacity-50'}" data-type="${c.type}">
-            <div class="flex items-start justify-between gap-4">
-                <div class="flex items-center gap-4 flex-1 min-w-0">
-                    <span class="type-${c.type} text-[10px] font-black uppercase px-2.5 py-1 rounded-lg border shrink-0">
-                        <i class="fas fa-${ICONS[c.type]||'terminal'} mr-1"></i>${c.type}
-                    </span>
-                    <div class="min-w-0">
-                        <div class="flex items-center gap-2">
-                            <span class="text-white font-black text-lg">!${c.name}</span>
-                            ${c.aliases ? `<span class="text-[10px] text-slate-400 font-mono ml-2 italic" title="Alias de la commande">(ou !${c.aliases.split(',').join(', !')})</span>` : ''}
-                            ${c.category && c.category !== 'Général' ? `<span class="text-[9px] px-2 py-0.5 rounded-lg bg-indigo-500/20 text-indigo-300 font-bold border border-indigo-500/30">${c.category}</span>` : ''}
-                            ${c.vip_owner_twitch_id ? `<span class="text-[9px] px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30"><i class="fas fa-crown mr-1"></i>${c.vip_owner_username || c.vip_owner_twitch_id}</span>` : ''}
-                            ${!c.is_active?'<span class="text-[9px] px-2 py-0.5 rounded-lg bg-slate-700 text-slate-400 font-black uppercase border border-slate-600">OFF</span>':''}
-                        </div>
-                        <p class="text-slate-400 text-xs truncate mt-0.5">${previewText.slice(0,80)}${previewText.length>80?'…':''}</p>
-                    </div>
+        <div class="syscmd-card cmd-row config-card rounded-2xl border border-slate-700/60" data-type="${c.type}">
+            <div class="flex items-center justify-between p-4 cursor-pointer select-none" onclick="openEditModal('${c.name}')" title="${esc(previewText)}">
+                <div class="flex items-center gap-3 min-w-0">
+                    <span class="w-2 h-2 rounded-full flex-shrink-0 ${c.is_active ? 'bg-emerald-400' : 'bg-slate-600'}"></span>
+                    <span class="font-mono font-black text-indigo-300 text-base">!${c.name}</span>
+                    ${aliases.length ? `<span class="font-mono text-[10px] text-slate-500 hidden sm:inline">${aliases.map(a => '!' + esc(a)).join(' ')}</span>` : ''}
+                    <span class="text-xs text-slate-400 truncate hidden sm:block">${esc(label.slice(0, 90))}</span>
                 </div>
-                <div class="flex items-center gap-2 shrink-0">
-                    <button onclick="openEditModal('${c.name}')" class="w-8 h-8 rounded-xl bg-indigo-600/10 border border-indigo-500/20 text-indigo-400 hover:bg-indigo-600 hover:text-white transition-all flex items-center justify-center text-xs"><i class="fas fa-pen"></i></button>
-                    <button onclick="toggleCmd('${c.name}')" class="w-8 h-8 rounded-xl ${c.is_active?'bg-emerald-500/10 border-emerald-500/20 text-emerald-400 hover:bg-emerald-600':'bg-slate-700 border-slate-600 text-slate-400 hover:bg-slate-600'} border hover:text-white transition-all flex items-center justify-center text-xs">
-                        <i class="fas fa-${c.is_active?'check':'times'}"></i>
-                    </button>
-                    <button onclick="deleteCmd('${c.name}')" class="w-8 h-8 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 hover:bg-rose-600 hover:text-white transition-all flex items-center justify-center text-xs"><i class="fas fa-trash"></i></button>
+                <div class="flex items-center gap-3 flex-shrink-0">
+                    ${c.vip_owner_twitch_id ? `<i class="fas fa-crown text-amber-400 text-[10px]" title="Son VIP de ${esc(c.vip_owner_username || c.vip_owner_twitch_id)}"></i>` : ''}
+                    <i class="fas fa-${ICONS[c.type]||'terminal'} text-slate-500 text-[10px]" title="${c.type}"></i>
+                    <span class="text-[10px] font-bold text-${roleColor}">${roleLabel}</span>
+                    <button onclick="event.stopPropagation(); toggleCmd('${c.name}')" title="${c.is_active ? 'Désactiver' : 'Activer'}" class="text-xs ${c.is_active ? 'text-emerald-400 hover:text-emerald-300' : 'text-slate-500 hover:text-slate-300'}"><i class="fas fa-power-off"></i></button>
+                    <button onclick="event.stopPropagation(); deleteCmd('${c.name}')" title="Supprimer" class="text-xs text-rose-400/70 hover:text-rose-300"><i class="fas fa-trash"></i></button>
+                    <i class="fas fa-pen text-slate-600 text-xs"></i>
                 </div>
-            </div>
-            <div class="flex items-center gap-4 mt-3 pt-3 border-t border-slate-700/50 flex-wrap">
-                <span class="text-[10px] font-bold text-slate-500"><i class="fas fa-clock mr-1"></i>Global: ${c.cooldown_global}s · User: ${c.cooldown_user}s</span>
-                <span class="text-[10px] font-bold badge-${c.min_role}"><i class="fas fa-user-shield mr-1"></i>${c.min_role}</span>
-                ${sched}
-                <span class="text-[10px] font-bold text-slate-600 ml-auto"><i class="fas fa-chart-bar mr-1"></i>${c.use_count} util.</span>
             </div>
         </div>`;
     }).join('');

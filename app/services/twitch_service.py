@@ -474,7 +474,7 @@ class MasthbotTwitch(ChatCommandsMixin, TimersMixin, commands.Bot):
                 'so', 'checkcopains', 'testpoll',
                 'level', 'rang', 'timer', 'chrono', 'voteclips', 'addvip', 'vip',
                 'permit', 'unpermit', 'play', 'screamer', 'renotif',
-                'de', 'uptime', 'counter', 'tcg',
+                'de', 'uptime', 'counter',
             }
             if cmd_name in NATIVE_COMMANDS:
                 await self.handle_commands(message)

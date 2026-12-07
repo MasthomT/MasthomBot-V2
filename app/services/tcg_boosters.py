@@ -912,7 +912,7 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
 
 
 INFO_COMMANDS = ("cartes",)
-HELP_COMMANDS = ("tcg",)       # !tcg est une commande système (admin › Commandes), voir twitch_commands.cmd_tcg
+HELP_COMMANDS = ("tcg",)       # !tcg est une commande personnalisée (admin › Commandes) : un giveaway ne peut pas prendre ce nom
 RANK_COMMANDS = ("collection", "classement")
 
 
