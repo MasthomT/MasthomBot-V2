@@ -43,7 +43,13 @@ async def api_cards():
 @public_router.get("/api/tcg/collection")
 async def api_collection(identity: ViewerIdentity = Depends(require_viewer)):
     copies = await T.list_copies(owner_id=identity.user_id)
-    return {"copies": [_public(c, ("copy_id", "serial", "owner", "obtained_at", "foil")) for c in copies
+    from app.services import tcg_trades
+    await tcg_trades.ensure_tables()
+    async with T.get_db_connection() as db:
+        locked = await tcg_trades.locked_copies(db)
+    for c in copies:
+        c["locked"] = c["copy_id"] in locked          # engagé dans un échange en attente
+    return {"copies": [_public(c, ("copy_id", "serial", "owner", "obtained_at", "foil", "locked")) for c in copies
                        if c.get("status") == "published" and c.get("revealed") is not False]}   # cartes de raid : visibles une fois retournées
 
 
@@ -195,6 +201,66 @@ async def api_me(identity: ViewerIdentity = Depends(require_viewer)):
             "fusion": full["fusion"],
             "recycle": {"enabled": rc["enabled"], "values": rc["shards"], "shards": await B.get_shards(identity.user_id), "foil_mult": full["foil"]["mult"],
                         "shop": [{"cost": a, "kind": b, "name": B.KINDS[b]["name"]} for a, b in rc["shop"]]}}
+
+
+# ─────────────── échanges entre viewers ───────────────
+from app.services import tcg_trades as X  # noqa: E402
+
+
+class TradePayload(BaseModel):
+    to: str
+    give: list[int]
+    want: list[int]
+
+
+def _trade_out(t: dict) -> dict:
+    return {**t, "give": [_public(c, ("copy_id", "serial", "owner", "foil")) for c in t["give"]],
+            "want": [_public(c, ("copy_id", "serial", "owner", "foil")) for c in t["want"]]}
+
+
+@public_router.get("/api/tcg/trades")
+async def api_trades(identity: ViewerIdentity = Depends(require_viewer)):
+    res = await X.list_for(identity.user_id)
+    return {k: [_trade_out(t) for t in v] for k, v in res.items()}
+
+
+@public_router.get("/api/tcg/trades/collection")
+async def api_trade_collection(name: str, identity: ViewerIdentity = Depends(require_viewer)):
+    try:
+        res = await X.collection_of(name)
+    except ValueError as e:
+        _err(e)
+    return {"viewer": res["viewer"], "copies": [_public(c, ("copy_id", "serial", "owner", "foil")) for c in res["copies"]]}
+
+
+@public_router.post("/api/tcg/trades")
+async def api_trade_new(p: TradePayload, identity: ViewerIdentity = Depends(require_viewer)):
+    try:
+        return await X.propose(identity.user_id, p.to, p.give, p.want)
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.post("/api/tcg/trades/{trade_id}/{action}")
+async def api_trade_action(trade_id: int, action: str, identity: ViewerIdentity = Depends(require_viewer)):
+    fn = {"accept": X.accept, "refuse": X.refuse, "cancel": X.cancel}.get(action)
+    if not fn:
+        raise HTTPException(status_code=404)
+    try:
+        return await fn(trade_id, identity.user_id)
+    except ValueError as e:
+        _err(e)
+
+
+@admin_router.get("/admin/api/tcg/trades")
+async def admin_trades():
+    return {"trades": await X.all_trades()}
+
+
+@admin_router.post("/admin/api/tcg/trades/{trade_id}/cancel")
+async def admin_trade_cancel(trade_id: int):
+    await X.admin_cancel(trade_id)
+    return {"status": "ok"}
 
 
 @public_router.get("/api/tcg/leaderboard")

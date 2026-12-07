@@ -210,3 +210,12 @@ def test_collection_score_and_citation():
     assert T.parse_citation("Je ne rage jamais - masthom") == ("Je ne rage jamais", "masthom")
     assert T.parse_citation("@moineuh WAZZAAA") == ("WAZZAAA", "moineuh")
     assert T.parse_citation("juste une phrase") == ("juste une phrase", "")
+
+
+def test_trade_sides():
+    import pytest
+    from app.services.tcg_trades import check_sides
+    assert check_sides([3, 3, 4], ["5"]) == ([3, 4], [5])
+    for give, want in (([], [1]), ([1], []), ([1, 2, 3, 4, 5, 6], [7]), ([1], [1])):
+        with pytest.raises(ValueError):
+            check_sides(give, want)

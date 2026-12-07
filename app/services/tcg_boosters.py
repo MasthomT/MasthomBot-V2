@@ -424,7 +424,10 @@ async def fuse(owner_id: str, card_id: int) -> dict:
             target = ORDER[ORDER.index(card["rarity"]) + 1]
             rows = [dict(r) for r in await (await db.execute(
                 "SELECT id, serial, foil, owner_name FROM tcg_copies WHERE owner_id = $1 AND card_id = $2 AND revealed IS NOT FALSE", (uid, card["id"]))).fetchall()]
-            victims = fusion_victims(rows, n)
+            from app.services import tcg_trades
+            await tcg_trades.ensure_tables()
+            locked = await tcg_trades.locked_copies(db)
+            victims = fusion_victims([r for r in rows if r["id"] not in locked], n)
             if not victims:
                 raise ValueError(f"Il faut {n} doubles de « {card['title']} » (en plus de l'exemplaire que tu gardes, brillants non comptés).")
             pool = await _pool(db)
@@ -547,6 +550,10 @@ async def _recycle_one(db, owner_id: str, copy_id: int, values: dict, foil_mult:
         raise ValueError("Cette carte n'est pas dans ta collection.")
     if row["rarity"] not in RECYCLABLE:
         raise ValueError("Cette carte ne se recycle pas.")
+    from app.services import tcg_trades
+    await tcg_trades.ensure_tables()
+    if await tcg_trades.is_locked(db, [copy_id]):
+        raise ValueError(f"« {row['title']} » est dans un échange en attente.")
     others = await (await db.execute("SELECT count(*) AS n FROM tcg_copies WHERE owner_id = $1 AND card_id = $2 AND id <> $3 AND revealed IS NOT FALSE",
                                      (str(owner_id), row["card_id"], copy_id))).fetchone()
     if not others["n"]:
@@ -584,7 +591,10 @@ async def recycle_all(owner_id: str) -> dict:
     async with get_db_connection() as db:
         cur = await db.execute("SELECT k.id, k.card_id, k.serial, k.foil FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
                                "WHERE k.owner_id = $1 AND k.revealed IS NOT FALSE AND c.rarity = ANY($2::text[])", (str(owner_id), list(RECYCLABLE)))
-        ids = duplicates_to_recycle([dict(r) for r in await cur.fetchall()])
+        from app.services import tcg_trades
+        await tcg_trades.ensure_tables()
+        locked = await tcg_trades.locked_copies(db)
+        ids = [i for i in duplicates_to_recycle([dict(r) for r in await cur.fetchall()]) if i not in locked]
     if not ids:
         raise ValueError("Tu n'as aucun double à recycler.")
     return await recycle(owner_id, ids)

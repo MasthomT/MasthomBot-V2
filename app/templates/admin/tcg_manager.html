@@ -210,6 +210,11 @@
                     <h3 class="font-black text-white mb-2"><i class="fas fa-clock-rotate-left text-slate-400 mr-1"></i>Derniers boosters gagnés</h3>
                     <div id="hist" class="text-sm max-h-80 overflow-y-auto custom-scrollbar"></div>
                 </div>
+                <div class="panel rounded-2xl p-5">
+                    <h3 class="font-black text-white mb-2"><i class="fas fa-right-left text-emerald-300 mr-1"></i>Échanges entre viewers</h3>
+                    <p class="text-[11px] text-slate-500 mb-2">Proposés sur fel-x.icu (5 cartes max de chaque côté, expirent au bout de 3 jours). Tu peux annuler une proposition en attente.</p>
+                    <div id="trades" class="text-sm max-h-80 overflow-y-auto custom-scrollbar"></div>
+                </div>
             </div>
         </section>
     </template>
@@ -457,7 +462,21 @@
             + '" data-owner="' + esc(x.owner_id) + '"> éclats</td></tr>').join('') + '</table>' : '<p class="text-slate-500">Personne n\'a encore recyclé de carte.</p>';
         $('shardList').querySelectorAll('input[data-owner]').forEach(i => i.onchange = async () => { await send('PUT', '/admin/api/tcg/shards/' + encodeURIComponent(i.dataset.owner), { shards: +i.value }); loadShards(); });
     }
+    const TRS = { pending: 'En attente', accepted: 'Conclu', refused: 'Refusé', cancelled: 'Annulé', expired: 'Expiré', failed: 'Échoué' };
+    async function loadTrades() {
+        const list = (await api('/admin/api/tcg/trades')).trades;
+        $('trades').innerHTML = list.length ? '<table class="w-full">' + list.map(t => '<tr class="border-t border-slate-800"><td class="py-1">' + esc(t.from_name) + ' ⇄ ' + esc(t.to_name)
+            + '</td><td class="text-slate-400">' + t.g + ' contre ' + t.w + '</td><td class="text-slate-400">' + new Date(t.created_at).toLocaleDateString('fr-FR') + '</td><td>'
+            + (TRS[t.status] || t.status) + (t.note ? ' <span class="text-slate-500">(' + esc(t.note) + ')</span>' : '') + '</td><td class="text-right">'
+            + (t.status === 'pending' ? '<button class="text-red-400 hover:text-red-300" data-tc="' + t.id + '" title="Annuler cet échange"><i class="fas fa-xmark"></i></button>' : '') + '</td></tr>').join('') + '</table>'
+            : '<p class="text-slate-500">Aucun échange pour le moment.</p>';
+        $('trades').querySelectorAll('[data-tc]').forEach(b => b.onclick = async () => {
+            if (!confirm('Annuler cet échange en attente ?')) return;
+            await api('/admin/api/tcg/trades/' + b.dataset.tc + '/cancel', { method: 'POST' }); loadTrades();
+        });
+    }
     async function loadGain() {
+        loadTrades();
         const j = await api('/admin/api/tcg/config');
         gcfg = j.config; KINDS = j.kinds;
         document.querySelectorAll('#tab-gain select.kind').forEach(sel => {
