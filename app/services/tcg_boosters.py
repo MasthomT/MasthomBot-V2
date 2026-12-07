@@ -69,6 +69,8 @@ DEFAULT_CONFIG = {
     "series": {"kind": "premium", "min_cards": 5},      # une série ne compte qu'à partir de min_cards cartes publiées
     # fusion : N doubles d'une même carte (on garde toujours un exemplaire, les brillants ne partent pas) → une carte du même type, un cran plus rare
     "fusion": {"enabled": True, "count": 5},
+    # quotas de rareté : part minimale (% des cartes publiées) ; en dessous, les meilleures cartes du cran inférieur montent d'un cran
+    "quotas": {"enabled": True, **T.QUOTA_DEFAULT},
 }
 
 _lock = asyncio.Lock()          # tirages / attributions de numéros de série
@@ -209,6 +211,10 @@ def clean_config(new: dict, current: dict) -> dict:
     if isinstance(new.get("series"), dict):
         cfg["series"] = {"kind": kind(new["series"].get("kind")),
                          "min_cards": max(1, min(500, int(new["series"].get("min_cards") or cfg["series"].get("min_cards") or 5)))}
+    if isinstance(new.get("quotas"), dict):
+        q = new["quotas"]
+        cfg["quotas"] = {"enabled": bool(q.get("enabled")),
+                         **{k: round(max(0.0, min(40.0, float(q.get(k, cfg["quotas"].get(k, 0)) or 0))), 1) for k in T.QUOTA_STEPS}}
     if new.get("open_command"):
         cfg["open_command"] = str(new["open_command"]).strip().lstrip("!").lower()[:25] or "ouvrir"
     return cfg
@@ -1360,3 +1366,15 @@ async def drop_routine():
 async def _say(message: str):
     from app.services import podium_service as P
     await P._say(message)
+
+
+async def enforce_quotas() -> dict | None:
+    """Après une publication : fait respecter les quotas de rareté (si activés)."""
+    q = (await get_config()).get("quotas") or {}
+    if not q.get("enabled"):
+        return None
+    try:
+        return await T.rebalance_rarities({k: q.get(k) for k in T.QUOTA_STEPS})
+    except Exception:
+        logger.exception("❌ [TCG] Quotas de rareté")
+        return None

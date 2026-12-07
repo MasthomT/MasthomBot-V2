@@ -1243,3 +1243,96 @@ async def tcg_sync_routine():
         except Exception as e:
             logger.error(f"❌ [TCG] Synchronisation auto : {e}")
         await asyncio.sleep(6 * 3600)
+
+
+# ─────────────────────────── quotas de rareté ───────────────────────────
+# Part minimale (en % des cartes publiées) de chaque rareté haute. Si une rareté passe sous son quota (nouvelles cartes publiées…),
+# on fait monter d'UN cran les meilleures cartes du cran du dessous : Légendaire → Mythique, Épique → Légendaire, Rare → Épique.
+# Une carte ne descend jamais. Les cartes à rareté fixée à la main ne bougent pas, et une carte ne monte que si les numéros
+# déjà distribués tiennent dans le tirage de sa nouvelle rareté. La version Full Art suit sa carte normale (un cran au-dessus).
+QUOTA_DEFAULT = {"mythique": 5.0, "legendaire": 10.0, "epique": 13.0}
+QUOTA_STEPS = ("mythique", "legendaire", "epique")
+
+
+def _type_rank(cards: list) -> dict:
+    """{id: 0..1} : la place de la carte parmi celles de son type (1 = la meilleure), pour comparer des types différents."""
+    by = {}
+    for c in cards:
+        by.setdefault(c["type"], []).append(c)
+    out = {}
+    for cs in by.values():
+        cs = sorted(cs, key=lambda c: (c.get("score") or 0, c.get("pw") or 0))
+        for i, c in enumerate(cs):
+            out[c["id"]] = (i + 1) / len(cs)
+    return out
+
+
+def plan_rebalance(cards: list, quota: dict | None = None) -> dict:
+    """cards : cartes publiées {id, type, ref, variant, rarity, locked, score, pw, max_serial}. Renvoie {id: nouvelle rareté}."""
+    quota = {**QUOTA_DEFAULT, **(quota or {})}
+    n = len(cards)
+    cur = {c["id"]: c["rarity"] for c in cards}
+    rank = _type_rank([c for c in cards if not c.get("variant")])
+    fa_of = {(c["type"], c["ref"][3:]): c for c in cards if c.get("variant") == "fullart" and (c.get("ref") or "").startswith("fa-")}
+    by_ref = {(c["type"], c.get("ref")): c["id"] for c in cards if not c.get("variant")}
+    norm = {fa["id"]: by_ref.get(k) for k, fa in fa_of.items()}   # Full Art → sa carte normale
+    moves = {}
+
+    def can(c, new):
+        return not c.get("locked") and (c.get("max_serial") or 0) <= COPIES[new]
+
+    def count(r):
+        return sum(1 for v in cur.values() if v == r)
+
+    for target in QUOTA_STEPS:
+        goal = math.ceil(n * float(quota.get(target) or 0) / 100)
+        below = RARITY_KEYS[RARITY_KEYS.index(target) - 1]
+        # d'abord les cartes normales (leur Full Art suit), puis, s'il en manque encore, les Full Art seules
+        cands = sorted((c for c in cards if cur[c["id"]] == below and can(c, target)),
+                       key=lambda c: (bool(c.get("variant")), -rank.get(c["id"], rank.get(norm.get(c["id"]), 0)), -(c.get("pw") or 0), c["id"]))
+        for c in cands:
+            if count(target) >= goal:
+                break
+            cur[c["id"]] = moves[c["id"]] = target
+            fa = None if c.get("variant") else fa_of.get((c["type"], c.get("ref")))
+            if fa:
+                up = fullart_rarity(target)
+                if RARITY_KEYS.index(up) > RARITY_KEYS.index(cur[fa["id"]]) and can(fa, up):
+                    cur[fa["id"]] = moves[fa["id"]] = up
+    return moves
+
+
+async def rarity_shares() -> dict:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        rows = await (await db.execute("SELECT rarity, count(*) AS n FROM tcg_cards WHERE status = 'published' GROUP BY rarity")).fetchall()
+    by = {r["rarity"]: r["n"] for r in rows}
+    total = sum(by.values()) or 1
+    return {"total": sum(by.values()), "counts": {k: by.get(k, 0) for k in RARITY_KEYS},
+            "shares": {k: round(100 * by.get(k, 0) / total, 1) for k in RARITY_KEYS}}
+
+
+async def rebalance_rarities(quota: dict | None = None, apply: bool = True) -> dict:
+    """Fait respecter les quotas (voir plus haut). apply=False : simulation seulement."""
+    await ensure_tables()
+    async with get_db_connection() as db:
+        rows = [dict(r) for r in await (await db.execute(
+            "SELECT c.id, c.type, c.ref, c.variant, c.rarity, c.rarity_locked AS locked, c.score, c.attack + c.defense AS pw, c.title, "
+            "COALESCE((SELECT max(k.serial) FROM tcg_copies k WHERE k.card_id = c.id), 0) AS max_serial "
+            "FROM tcg_cards c WHERE c.status = 'published'")).fetchall()]
+        moves = plan_rebalance(rows, quota)
+        if apply:
+            by = {r["id"]: r for r in rows}
+            for cid, new in moves.items():
+                d = BONUS[new] - BONUS[by[cid]["rarity"]]
+                await db.execute("UPDATE tcg_cards SET rarity = $1, attack = LEAST(999, attack + $2), defense = LEAST(999, defense + $2) WHERE id = $3",
+                                 (new, d, cid))
+    by = {r["id"]: r for r in rows}
+    steps = {}
+    for cid, new in moves.items():
+        k = f'{by[cid]["rarity"]}→{new}'
+        steps[k] = steps.get(k, 0) + 1
+    if moves and apply:
+        logger.info(f"🃏 [TCG] Quotas de rareté : {steps}")
+    return {"moved": len(moves), "steps": steps, "applied": apply,
+            "cards": [{"id": cid, "title": by[cid]["title"], "type": by[cid]["type"], "from": by[cid]["rarity"], "to": new} for cid, new in moves.items()]}

@@ -109,7 +109,10 @@ async def admin_remove_viewer_extra(twitch_id: str):
 @admin_router.put("/admin/api/tcg/cards/{card_id}")
 async def admin_update(card_id: int, payload: CardPayload):
     try:
-        return {"card": await T.update_card(card_id, payload.data)}
+        card = await T.update_card(card_id, payload.data)
+        if payload.data.get("status") == "published":
+            await B.enforce_quotas()
+        return {"card": card}
     except ValueError as e:
         _err(e)
 
@@ -117,7 +120,10 @@ async def admin_update(card_id: int, payload: CardPayload):
 @admin_router.post("/admin/api/tcg/cards")
 async def admin_create(payload: CardPayload):
     try:
-        return {"card": await T.create_card(payload.data, status=payload.data.get("status") or "draft")}
+        card = await T.create_card(payload.data, status=payload.data.get("status") or "draft")
+        if payload.data.get("status") == "published":
+            await B.enforce_quotas()
+        return {"card": card}
     except ValueError as e:
         _err(e)
 
@@ -137,7 +143,9 @@ class PublishPayload(BaseModel):
 
 @admin_router.post("/admin/api/tcg/publish")
 async def admin_publish(payload: PublishPayload):
-    return {"published": await T.publish_drafts(payload.type or None)}
+    n = await T.publish_drafts(payload.type or None)
+    q = await B.enforce_quotas() if n else None
+    return {"published": n, "quotas": q}
 
 
 class GivePayload(BaseModel):
@@ -594,3 +602,19 @@ async def admin_foil_hour_start(body: FoilHourPayload | None = None):
 @admin_router.post("/admin/api/tcg/foil-hour/stop")
 async def admin_foil_hour_stop():
     return await B.stop_foil_hour()
+
+
+# ─────────────── quotas de rareté (admin) ───────────────
+@admin_router.get("/admin/api/tcg/quotas")
+async def admin_quotas():
+    """Parts actuelles + ce que ferait un rééquilibrage avec les quotas enregistrés."""
+    q = (await B.get_config())["quotas"]
+    plan = await T.rebalance_rarities({k: q.get(k) for k in T.QUOTA_STEPS}, apply=False)
+    return {**await T.rarity_shares(), "quotas": q, "plan": {"moved": plan["moved"], "steps": plan["steps"]}}
+
+
+@admin_router.post("/admin/api/tcg/quotas/apply")
+async def admin_quotas_apply():
+    q = (await B.get_config())["quotas"]
+    r = await T.rebalance_rarities({k: q.get(k) for k in T.QUOTA_STEPS})
+    return {**await T.rarity_shares(), "result": {"moved": r["moved"], "steps": r["steps"]}}

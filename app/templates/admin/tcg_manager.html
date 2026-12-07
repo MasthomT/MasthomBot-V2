@@ -156,6 +156,20 @@
                         <div><label class="lbl">Série du classeur complétée (une fois par série)</label><select class="inp kind none" data-c="series.kind"></select></div>
                         <div><label class="lbl">Cartes minimum pour qu'une série compte</label><input type="number" min="1" max="500" class="inp" data-c="series.min_cards"></div>
                     </div>
+                    <div class="border-t border-slate-800 pt-3 space-y-2">
+                        <h4 class="font-black text-white text-sm">⚖️ Quotas de rareté</h4>
+                        <p class="text-[11px] text-slate-500">Part minimale de chaque rareté parmi les cartes publiées. Si une rareté passe en dessous (nouvelles cartes publiées), les meilleures cartes du cran inférieur montent d'un cran : Légendaire → Mythique, Épique → Légendaire, Rare → Épique (la Full Art suit sa carte). Aucune carte ne descend ; les raretés fixées à la main ne bougent pas. Vérifié à chaque publication. Les chances de tirage par rareté ne changent pas.</p>
+                        <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="quotas.enabled"> Faire respecter les quotas automatiquement</label>
+                        <div class="grid grid-cols-3 gap-3">
+                            <div><label class="lbl">Mythique minimum (%)</label><input type="number" min="0" max="40" step="0.5" class="inp" data-c="quotas.mythique"></div>
+                            <div><label class="lbl">Légendaire minimum (%)</label><input type="number" min="0" max="40" step="0.5" class="inp" data-c="quotas.legendaire"></div>
+                            <div><label class="lbl">Épique minimum (%)</label><input type="number" min="0" max="40" step="0.5" class="inp" data-c="quotas.epique"></div>
+                        </div>
+                        <div class="flex items-center gap-3 flex-wrap">
+                            <button class="btn" id="btnQuotas"><i class="fas fa-scale-balanced mr-1"></i>Rééquilibrer maintenant</button>
+                            <span id="qState" class="text-xs text-slate-400"></span>
+                        </div>
+                    </div>
                     <div class="grid grid-cols-2 gap-3 items-end">
                         <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="fusion.enabled"> Fusion ouverte sur fel-x.icu</label>
                         <div><label class="lbl">Doubles fondus pour une carte un cran plus rare</label><input type="number" min="2" max="20" class="inp" data-c="fusion.count"></div>
@@ -553,7 +567,27 @@
         const j = await send('PUT', '/admin/api/tcg/config', { config: gcfg });
         await loadGain();
         alert('Réglages enregistrés.' + (j.twitch ? '\nTwitch : ' + j.twitch.message : ''));
+        qLoad().catch(() => {});
     };
+    // ── quotas de rareté ──
+    const RN = { mythique: 'Mythique', legendaire: 'Légendaire', epique: 'Épique', rare: 'Rare', unique: '1 of 1' };
+    const steps = st => Object.entries(st || {}).map(([k, n]) => n + ' ' + k.split('→').map(r => RN[r] || r).join(' → ')).join(', ');
+    async function qLoad() {
+        const q = await api('/admin/api/tcg/quotas');
+        const top = q.counts.mythique + q.counts.legendaire + q.counts.unique;
+        $('qState').innerHTML = 'Aujourd\'hui : Mythique <b>' + q.shares.mythique + ' %</b> · Légendaire <b>' + q.shares.legendaire + ' %</b> · Épique <b>' + q.shares.epique
+            + ' %</b> · Légendaire + Mythique + 1 of 1 : <b>' + (Math.round(1000 * top / (q.total || 1)) / 10) + ' %</b> (' + q.total + ' cartes)'
+            + (q.plan.moved ? '<br>Avec les quotas enregistrés : ' + q.plan.moved + ' cartes monteraient (' + steps(q.plan.steps) + ').' : '<br>Les quotas enregistrés sont respectés.');
+        return q;
+    }
+    $('btnQuotas').onclick = async () => {
+        const q = await qLoad();
+        if (!q.plan.moved) { alert('Les quotas enregistrés sont déjà respectés (enregistre d\'abord si tu viens de les changer).'); return; }
+        if (!confirm(q.plan.moved + ' cartes vont monter d\'un cran (' + steps(q.plan.steps) + '). C\'est définitif. Continuer ?')) return;
+        const r = await send('POST', '/admin/api/tcg/quotas/apply');
+        alert(r.result.moved + ' cartes ont monté d\'un cran.'); qLoad(); loadCards(); loadOverview();
+    };
+    qLoad().catch(() => {});
     // ── heure brillante ──
     let fh = { active: false, left: 0 }, fhAt = 0;
     function fhShow() {

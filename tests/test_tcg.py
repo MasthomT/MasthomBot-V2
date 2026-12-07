@@ -297,3 +297,38 @@ def test_vitrine_trois_cartes_maximum():
     from app.services import tcg_boosters as B
     with pytest.raises(ValueError):
         asyncio.run(B.set_showcase("0", [1, 2, 3, 4]))
+
+
+def _pool():
+    """100 cartes clip : 60 rares, 30 épiques, 8 légendaires, 2 mythiques (score = id)."""
+    rar = ["rare"] * 60 + ["epique"] * 30 + ["legendaire"] * 8 + ["mythique"] * 2
+    return [{"id": i, "type": "clip", "ref": str(i), "variant": "", "rarity": r, "locked": False, "score": i, "pw": 0, "max_serial": 0}
+            for i, r in enumerate(rar)]
+
+
+def test_quotas_montent_d_un_cran_sans_rien_descendre():
+    cards = _pool()
+    moves = T.plan_rebalance(cards, {"mythique": 5, "legendaire": 10, "epique": 30})
+    order = T.RARITY_KEYS
+    before = {c["id"]: c["rarity"] for c in cards}
+    assert all(order.index(new) == order.index(before[i]) + 1 for i, new in moves.items())     # toujours un seul cran
+    fin = [moves.get(c["id"], c["rarity"]) for c in cards]
+    assert fin.count("mythique") >= 5 and fin.count("legendaire") >= 10 and fin.count("epique") >= 30
+    # ce sont les meilleures légendaires qui deviennent mythiques
+    assert {i for i, r in moves.items() if r == "mythique"} == {95, 96, 97}
+    assert T.plan_rebalance([{**c, "rarity": moves.get(c["id"], c["rarity"])} for c in cards],
+                            {"mythique": 5, "legendaire": 10, "epique": 30}) == {}    # déjà respecté : rien ne bouge
+
+
+def test_quotas_respectent_verrou_numeros_et_full_art():
+    cards = _pool()
+    cards[97]["locked"] = True                    # rareté fixée à la main
+    cards[96]["max_serial"] = 8                   # le n°8 est distribué : ne tient pas dans 5 exemplaires Mythique
+    cards.append({"id": 200, "type": "clip", "ref": "fa-95", "variant": "fullart", "rarity": "mythique", "locked": False,
+                  "score": 0, "pw": 0, "max_serial": 0})
+    cards.append({"id": 201, "type": "clip", "ref": "fa-89", "variant": "fullart", "rarity": "legendaire", "locked": False,
+                  "score": 0, "pw": 0, "max_serial": 0})
+    moves = T.plan_rebalance(cards, {"mythique": 6, "legendaire": 0, "epique": 0})
+    assert 97 not in moves and 96 not in moves and moves.get(95) == "mythique"
+    moves = T.plan_rebalance(cards, {"mythique": 0, "legendaire": 12, "epique": 0})
+    assert moves.get(89) == "legendaire" and moves.get(201) == "mythique"         # la Full Art suit sa carte
