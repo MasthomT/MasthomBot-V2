@@ -109,8 +109,11 @@ async def admin_remove_viewer_extra(twitch_id: str):
 @admin_router.put("/admin/api/tcg/cards/{card_id}")
 async def admin_update(card_id: int, payload: CardPayload):
     try:
+        before = await T.get_card(card_id)
         card = await T.update_card(card_id, payload.data)
-        if payload.data.get("status") == "published":
+        # quotas seulement quand la carte vient d'être publiée (pas à chaque retouche d'une carte déjà publiée :
+        # sinon baisser une rareté à la main ferait aussitôt remonter une autre carte)
+        if payload.data.get("status") == "published" and before and before["status"] != "published":
             await B.enforce_quotas()
         return {"card": card}
     except ValueError as e:
