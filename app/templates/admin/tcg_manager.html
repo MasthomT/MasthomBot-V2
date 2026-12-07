@@ -26,7 +26,7 @@
         .st-draft { background: #334155; color: #cbd5e1; } .st-published { background: #065f46; color: #6ee7b7; }
         .st-proposed { background: #78350f; color: #fcd34d; } .st-rejected, .st-retired { background: #450a0a; color: #fca5a5; }
         #drawer { transition: transform .25s ease; }
-        #drawer.closed { transform: translateX(105%); }
+        #drawer.closed, #colDrawer.closed { transform: translateX(105%); }
     </style>
 </head>
 <body class="font-sans antialiased flex min-h-screen">
@@ -59,6 +59,7 @@
             <div class="tab on" data-tab="cat">Catalogue</div>
             <div class="tab" data-tab="prop">Propositions <span id="propN" class="ml-1 text-amber-300"></span></div>
             <div class="tab" data-tab="gain">Boosters &amp; gains</div>
+            <div class="tab" data-tab="rank">Classement</div>
         </div>
 
         <section id="tab-cat">
@@ -86,6 +87,17 @@
 
     <!-- (onglet Boosters & gains : injecté dans main) -->
     <template id="gainTpl">
+        <section id="tab-rank" class="hidden">
+            <div class="panel rounded-2xl p-4 mb-4 flex flex-wrap gap-3 items-end">
+                <div class="flex-1 min-w-[200px]"><label class="lbl">Rechercher un collectionneur</label><input class="inp" id="rkQ" placeholder="pseudo…"></div>
+                <div class="text-xs text-slate-400" id="rkInfo"></div>
+            </div>
+            <div class="panel rounded-2xl p-2 overflow-x-auto">
+                <table class="w-full text-sm" id="rkTable"></table>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-2">Clique sur un pseudo pour voir toutes ses cartes. Score = raretés possédées + brillantes + séries complètes (comme sur fel-x.icu).</p>
+        </section>
+
         <section id="tab-gain" class="hidden space-y-5">
             <div class="grid lg:grid-cols-2 gap-5">
                 <div class="panel rounded-2xl p-5 space-y-3">
@@ -292,6 +304,22 @@
     </template>
 
     <!-- Éditeur d'une carte -->
+    <aside id="colDrawer" class="closed fixed top-0 right-0 h-full w-full max-w-5xl bg-slate-900 border-l border-slate-700 z-40 overflow-y-auto custom-scrollbar" style="transition: transform .25s ease">
+        <div class="p-5 space-y-4">
+            <div class="flex items-center justify-between gap-3 sticky top-0 bg-slate-900 py-2 z-10">
+                <h2 class="text-xl font-black text-white" id="colTitle"></h2>
+                <button class="btn" id="colClose"><i class="fas fa-xmark"></i></button>
+            </div>
+            <div class="flex flex-wrap gap-2 items-end">
+                <div><label class="lbl">Rareté</label><select class="inp" id="colRar"><option value="">Toutes</option></select></div>
+                <div><label class="lbl">Type</label><select class="inp" id="colType"><option value="">Tous</option></select></div>
+                <label class="flex items-center gap-2 text-sm pb-2"><input type="checkbox" id="colDup"> Doubles seulement</label>
+                <div class="text-xs text-slate-400 pb-2" id="colInfo"></div>
+            </div>
+            <div id="colPacks" class="text-sm"></div>
+            <div id="colGrid" class="flex flex-wrap gap-x-4 gap-y-6 justify-center"></div>
+        </div>
+    </aside>
     <aside id="drawer" class="closed fixed top-0 right-0 h-full w-full max-w-3xl bg-slate-900 border-l border-slate-700 z-50 overflow-y-auto custom-scrollbar">
         <div class="flex items-center justify-between px-6 py-4 border-b border-slate-700 sticky top-0 bg-slate-900 z-10">
             <h2 class="text-lg font-black text-white" id="dTitle">Carte</h2>
@@ -470,7 +498,8 @@
     // ── actions générales ──
     document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
         document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-        ['cat', 'prop', 'gain'].forEach(k => $('tab-' + k).classList.toggle('hidden', t.dataset.tab !== k));
+        ['cat', 'prop', 'gain', 'rank'].forEach(k => $('tab-' + k).classList.toggle('hidden', t.dataset.tab !== k));
+        if (t.dataset.tab === 'rank') loadCollectors();
         if (t.dataset.tab === 'gain') loadGain();
     });
     ['fq', 'ftype', 'frar', 'fst'].forEach(id => $(id).addEventListener('input', () => { shown = 60; renderGrid(); }));
@@ -574,6 +603,65 @@
         alert('Réglages enregistrés.' + (j.twitch ? '\nTwitch : ' + j.twitch.message : ''));
         qLoad().catch(() => {});
     };
+    // ── classement : tous les collectionneurs, et toutes les cartes de chacun ──
+    let collectors = [], col = null;
+    const RORD = ['unique', 'mythique', 'legendaire', 'epique', 'rare', 'commune', 'base'];
+    const RLBL = { base: 'Base', commune: 'Commune', rare: 'Rare', epique: 'Épique', legendaire: 'Légendaire', mythique: 'Mythique', unique: '1 of 1' };
+    async function loadCollectors() {
+        collectors = (await api('/admin/api/tcg/collectors')).collectors;
+        renderCollectors();
+    }
+    function renderCollectors() {
+        const q = $('rkQ').value.trim().toLowerCase();
+        const list = collectors.filter(x => !q || (x.name || '').toLowerCase().includes(q));
+        $('rkInfo').textContent = collectors.length + ' collectionneurs' + (q ? ' · ' + list.length + ' affichés' : '');
+        $('rkTable').innerHTML = '<tr class="text-slate-500 text-xs"><td class="p-2">#</td><td>Collectionneur</td><td class="text-right">Cartes</td><td class="text-right">Mythiques</td><td class="text-right">✦</td><td class="text-right">Séries</td><td class="text-right">Boosters à ouvrir</td><td class="text-right pr-3">Score</td></tr>'
+            + list.map(x => '<tr class="border-t border-slate-800 hover:bg-slate-800/40"><td class="p-2 text-slate-400 font-mono">' + x.rank + '</td><td><button class="font-bold text-indigo-300 hover:text-white" data-col="' + esc(x.owner_id) + '">' + esc(x.name) + '</button>'
+            + (x.hidden ? ' <span class="text-[10px] text-slate-500">(+' + x.hidden + ' à retourner)</span>' : '') + '</td><td class="text-right">' + x.cards + '</td><td class="text-right">' + x.mythics + '</td><td class="text-right text-pink-300">' + (x.foils || '') + '</td><td class="text-right">' + (x.series || '') + '</td><td class="text-right">' + (x.packs || '') + '</td><td class="text-right pr-3 font-black">' + x.score + '</td></tr>').join('');
+        $('rkTable').querySelectorAll('[data-col]').forEach(b => b.onclick = () => openCollector(b.dataset.col));
+    }
+    $('rkQ').oninput = renderCollectors;
+    async function openCollector(id) {
+        const who = collectors.find(x => x.owner_id === id) || { name: id };
+        col = { id, name: who.name, ...(await api('/admin/api/tcg/collectors/' + encodeURIComponent(id))) };
+        $('colTitle').innerHTML = '<i class="fas fa-user mr-2 text-indigo-300"></i>' + esc(who.name) + (who.rank ? ' <span class="text-sm text-slate-400">· ' + who.rank + 'ᵉ · score ' + who.score + '</span>' : '');
+        const types = [...new Set(col.copies.map(c => c.type))].sort();
+        $('colType').innerHTML = '<option value="">Tous</option>' + types.map(t => '<option value="' + esc(t) + '">' + esc(t) + '</option>').join('');
+        $('colRar').innerHTML = '<option value="">Toutes</option>' + RORD.filter(r => col.copies.some(c => c.rarity === r)).map(r => '<option value="' + r + '">' + RLBL[r] + '</option>').join('');
+        $('colPacks').innerHTML = col.packs.length ? '<b class="text-amber-300">📦 ' + col.packs.length + ' booster(s) pas encore ouvert(s)</b> <span class="text-slate-400">: ' + col.packs.map(p => esc(p.kind) + ' (' + esc(p.source) + ')').join(', ') + '</span>' : '';
+        renderCollector();
+        $('colDrawer').classList.remove('closed');
+    }
+    function renderCollector() {
+        const r = $('colRar').value, t = $('colType').value, dup = $('colDup').checked;
+        const n = {}; col.copies.forEach(c => n[c.id] = (n[c.id] || 0) + 1);
+        const list = col.copies.filter(c => (!r || c.rarity === r) && (!t || c.type === t) && (!dup || n[c.id] > 1))
+            .sort((a, b) => RORD.indexOf(a.rarity) - RORD.indexOf(b.rarity) || (a.title || '').localeCompare(b.title || '') || a.serial - b.serial);
+        const distinct = Object.keys(n).length;
+        $('colInfo').textContent = col.copies.length + ' exemplaires · ' + distinct + ' cartes différentes · ' + col.copies.filter(c => c.foil).length + ' brillantes' + (list.length !== col.copies.length ? ' · ' + list.length + ' affichés' : '');
+        const g = $('colGrid'); g.innerHTML = '';
+        if (!list.length) { g.innerHTML = '<p class="text-slate-500">Aucune carte.</p>'; return; }
+        list.forEach(c => {
+            const box = document.createElement('div'); box.className = 'flex flex-col items-center gap-1';
+            const el = TCG.render(c, { width: 170 }); el.style.cursor = 'pointer'; el.title = 'Ouvrir la carte dans l\'éditeur';
+            el.onclick = () => { if (all.find(x => x.id === c.id)) openCard(c.id); };
+            box.appendChild(el);
+            const bar = document.createElement('div'); bar.className = 'text-[11px] text-slate-400 flex items-center gap-2';
+            bar.innerHTML = '#' + c.serial + '/' + c.copies + (c.revealed === false ? ' <span class="text-amber-300">à retourner</span>' : '') + (col.showcase.includes(c.copy_id) ? ' <span title="En vitrine">⭐</span>' : '')
+                + ' <button class="' + (c.foil ? 'text-pink-300' : 'text-slate-600 hover:text-slate-300') + '" data-foil title="' + (c.foil ? 'Brillante (cliquer pour retirer)' : 'Rendre brillante') + '">✦</button>'
+                + ' <button class="text-red-400 hover:text-red-300" data-rm title="Reprendre cet exemplaire"><i class="fas fa-xmark"></i></button>';
+            bar.querySelector('[data-foil]').onclick = async () => { await send('PUT', '/admin/api/tcg/copies/' + c.copy_id + '/foil', { foil: !c.foil }); c.foil = !c.foil; renderCollector(); };
+            bar.querySelector('[data-rm]').onclick = async () => {
+                if (!confirm('Reprendre l\'exemplaire #' + c.serial + ' de « ' + c.title + ' » à ' + col.name + ' ?')) return;
+                await api('/admin/api/tcg/copies/' + c.copy_id, { method: 'DELETE' });
+                col.copies = col.copies.filter(x => x.copy_id !== c.copy_id); renderCollector(); loadCollectors(); loadCards();
+            };
+            box.appendChild(bar); g.appendChild(box);
+        });
+    }
+    ['colRar', 'colType', 'colDup'].forEach(id => $(id).onchange = renderCollector);
+    $('colClose').onclick = () => $('colDrawer').classList.add('closed');
+
     // ── cartes supprimées (liste noire) ──
     async function loadBanned() {
         const list = (await api('/admin/api/tcg/banned')).banned;

@@ -638,3 +638,32 @@ class BanPayload(BaseModel):
 async def admin_unban(body: BanPayload):
     await T.unban_card(body.type, body.ref)
     return {"banned": await T.list_banned()}
+
+
+# ─────────────── classement complet (admin) : chaque collectionneur et toutes ses cartes ───────────────
+@admin_router.get("/admin/api/tcg/collectors")
+async def admin_collectors():
+    board = await B.leaderboard()
+    async with T.get_db_connection() as db:
+        packs = {r["owner_id"]: r["n"] for r in await (await db.execute(
+            "SELECT owner_id, count(*) AS n FROM tcg_boosters WHERE opened_at IS NULL GROUP BY owner_id")).fetchall()}
+        hidden = {r["owner_id"]: r["n"] for r in await (await db.execute(
+            "SELECT owner_id, count(*) AS n FROM tcg_copies WHERE revealed IS FALSE GROUP BY owner_id")).fetchall()}
+        names = {r["owner_id"]: r["name"] for r in await (await db.execute(
+            "SELECT owner_id, max(owner_name) AS name FROM tcg_copies GROUP BY owner_id")).fetchall()}
+    out = [{**x, "packs": packs.get(x["owner_id"], 0), "hidden": hidden.get(x["owner_id"], 0)} for x in board]
+    known = {x["owner_id"] for x in board}
+    # ceux qui n'ont encore que des cartes pas retournées : en bas du classement
+    out += sorted(({"owner_id": k, "name": n, "rank": "–", "cards": 0, "mythics": 0, "series": 0, "foils": 0, "score": 0,
+                    "packs": packs.get(k, 0), "hidden": hidden.get(k, 0)} for k, n in names.items() if k not in known),
+                  key=lambda x: (x["name"] or "").lower())
+    return {"collectors": out}
+
+
+@admin_router.get("/admin/api/tcg/collectors/{owner_id}")
+async def admin_collector(owner_id: str):
+    copies = await T.list_copies(owner_id=owner_id)
+    async with T.get_db_connection() as db:
+        packs = [dict(r) for r in await (await db.execute(
+            "SELECT id, kind, source, created_at FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL ORDER BY created_at", (owner_id,))).fetchall()]
+    return {"copies": copies, "packs": packs, "showcase": await B.showcase_ids(owner_id)}
