@@ -55,6 +55,8 @@ DEFAULT_CONFIG = {
     "foil": {"chance": 5.0, "mult": 3},
     # série du classeur complétée (toutes les cartes publiées d'une série) : un booster, une seule fois par série
     "series": {"kind": "premium"},
+    # fusion : N doubles d'une même carte (on garde toujours un exemplaire, les brillants ne partent pas) → une carte du même type, un cran plus rare
+    "fusion": {"enabled": True, "count": 5},
 }
 
 _lock = asyncio.Lock()          # tirages / attributions de numéros de série
@@ -93,6 +95,8 @@ async def ensure_tables():
         await db.execute("ALTER TABLE tcg_recycled ADD COLUMN IF NOT EXISTS foil BOOLEAN NOT NULL DEFAULT FALSE")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_series_done (owner_id TEXT NOT NULL, series TEXT NOT NULL, owner_name TEXT NOT NULL DEFAULT '', "
                          "completed_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (owner_id, series))")
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_fusions (id SERIAL PRIMARY KEY, owner_id TEXT NOT NULL, owner_name TEXT NOT NULL DEFAULT '', "
+                         "from_card INTEGER NOT NULL, used INTEGER NOT NULL, to_copy INTEGER, to_card INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT now())")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_talkers (live_id TEXT NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, "
                          "first_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (live_id, user_id))")
     _ready = True
@@ -154,6 +158,8 @@ def clean_config(new: dict, current: dict) -> dict:
         f = new["foil"]
         cfg["foil"] = {"chance": round(max(0.0, min(100.0, float(f.get("chance", cfg["foil"]["chance"]) or 0))), 2),
                        "mult": max(1, min(20, int(f.get("mult", cfg["foil"]["mult"]) or 1)))}
+    if isinstance(new.get("fusion"), dict):
+        cfg["fusion"] = {"enabled": bool(new["fusion"].get("enabled")), "count": max(2, min(20, int(new["fusion"].get("count") or 5)))}
     if isinstance(new.get("series"), dict):
         cfg["series"] = {"kind": kind(new["series"].get("kind"))}
     if new.get("open_command"):
@@ -341,6 +347,100 @@ async def reveal(owner_id: str, copy_id: int) -> dict:
             raise ValueError("Carte introuvable ou déjà découverte.")
     asyncio.create_task(check_series(str(owner_id)))
     return (await copies_by_id([int(copy_id)]))[0]
+
+
+# ─────────────────────────── classement des collectionneurs ───────────────────────────
+# score : chaque carte DIFFÉRENTE vaut selon sa rareté, + un bonus par exemplaire brillant et par série complétée
+SCORE_RARITY = {"base": 1, "commune": 2, "rare": 5, "epique": 15, "legendaire": 40, "mythique": 100, "unique": 250}
+SCORE_FOIL, SCORE_SERIES = 10, 200
+
+
+def collection_score(rarities: list, foils: int, series: int) -> int:
+    """rarities = la rareté de chaque carte différente possédée."""
+    return sum(SCORE_RARITY.get(r, 0) for r in rarities) + foils * SCORE_FOIL + series * SCORE_SERIES
+
+
+async def leaderboard() -> list:
+    """Tous les collectionneurs, du meilleur score au moins bon : [{owner_id, name, cards, mythics, series, foils, score}]."""
+    await ensure_tables()
+    async with get_db_connection() as db:
+        cur = await db.execute(
+            "SELECT k.owner_id, max(k.owner_name) AS name, array_agg(DISTINCT c.id::text || ':' || c.rarity) AS cards, "
+            "count(*) FILTER (WHERE k.foil) AS foils FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
+            "WHERE k.revealed IS NOT FALSE AND k.owner_id <> $1 GROUP BY k.owner_id", (str(settings.TWITCH_BROADCASTER_ID),))
+        rows = [dict(r) for r in await cur.fetchall()]
+        series = {r["owner_id"]: r["n"] for r in await (await db.execute(
+            "SELECT owner_id, count(*) AS n FROM tcg_series_done GROUP BY 1")).fetchall()}
+    out = []
+    for r in rows:
+        rar = [x.split(":", 1)[1] for x in r["cards"]]
+        n_series = series.get(r["owner_id"], 0)
+        out.append({"owner_id": r["owner_id"], "name": r["name"], "cards": len(rar), "mythics": sum(x in ("mythique", "unique") for x in rar),
+                    "series": n_series, "foils": r["foils"], "score": collection_score(rar, r["foils"], n_series)})
+    out.sort(key=lambda x: (-x["score"], -x["cards"], x["name"].lower()))
+    for i, x in enumerate(out):
+        x["rank"] = i + 1
+    return out
+
+
+async def say_rank(user_id: str, display: str):
+    """!collection : rang du viewer au classement des collectionneurs."""
+    uid = str(user_id)
+    if time.time() - _info_last.get("rank" + uid, 0) < 20:
+        return
+    _info_last["rank" + uid] = time.time()
+    board = await leaderboard()
+    me = next((x for x in board if x["owner_id"] == uid), None)
+    if not me:
+        await _say(f"🏆 @{display} tu n'as pas encore de cartes Fel-X : gagne des boosters sur le live pour entrer au classement ! ➜ fel-x.icu/cartes")
+        return
+    top = board[0]
+    lead = "tu es en tête 👑" if me["rank"] == 1 else f"{me['rank']}ᵉ sur {len(board)} (n°1 : {top['name']}, {T.fmt_int(top['score'])} pts)"
+    await _say(f"🏆 @{display} : {lead} · score {T.fmt_int(me['score'])} · {me['cards']} cartes différentes, {me['mythics']} Mythique"
+               f"{'s' if me['mythics'] > 1 else ''} ou mieux, {me['series']} série{'s' if me['series'] > 1 else ''} complète{'s' if me['series'] > 1 else ''} ➜ fel-x.icu/cartes")
+
+
+# ─────────────────────────── fusion ───────────────────────────
+def fusion_victims(copies: list, count: int) -> list:
+    """copies = exemplaires d'UNE carte [{id, serial, foil}] → les `count` à fondre (jamais le gardé ni les brillants), ou [] si pas assez."""
+    keep = sorted(copies, key=lambda c: (not c["foil"], c["serial"]))[:1]
+    pool = sorted([c for c in copies if c not in keep and not c["foil"]], key=lambda c: -c["serial"])
+    return [c["id"] for c in pool[:count]] if len(pool) >= count else []
+
+
+async def fuse(owner_id: str, card_id: int) -> dict:
+    cfg = (await get_config())["fusion"]
+    if not cfg["enabled"]:
+        raise ValueError("La fusion est fermée pour le moment.")
+    await ensure_tables()
+    uid, n = str(owner_id), cfg["count"]
+    async with _lock:
+        async with get_db_connection() as db:
+            card = await (await db.execute("SELECT id, type, rarity, title, variant FROM tcg_cards WHERE id = $1", (int(card_id),))).fetchone()
+            if not card:
+                raise ValueError("Carte introuvable.")
+            if card["rarity"] not in ORDER[:ORDER.index("legendaire") + 1]:
+                raise ValueError("Les cartes Mythique et 1 of 1 ne fusionnent pas.")
+            target = ORDER[ORDER.index(card["rarity"]) + 1]
+            rows = [dict(r) for r in await (await db.execute(
+                "SELECT id, serial, foil, owner_name FROM tcg_copies WHERE owner_id = $1 AND card_id = $2 AND revealed IS NOT FALSE", (uid, card["id"]))).fetchall()]
+            victims = fusion_victims(rows, n)
+            if not victims:
+                raise ValueError(f"Il faut {n} doubles de « {card['title']} » (en plus de l'exemplaire que tu gardes, brillants non comptés).")
+            pool = await _pool(db)
+            cands = [c for c in pool.get(target, []) if c[2] == card["type"] and c[0] != card["id"]]
+            if not cands:
+                raise ValueError(f"Aucune carte {T.RARITIES[ORDER.index(target)][1]} de ce type n'est disponible pour la fusion en ce moment.")
+            new_card = random.choices([c[0] for c in cands], weights=[c[1] * (c[3] if len(c) > 3 else 1) for c in cands])[0]
+            name = rows[0]["owner_name"]
+            await db.execute("DELETE FROM tcg_copies WHERE id = ANY($1::int[]) AND owner_id = $2", (victims, uid))
+            foil = (await get_config())["foil"]["chance"]
+            copy_id = await _mint(db, new_card, uid, name, "fusion", True, foil)
+            await db.execute("INSERT INTO tcg_fusions (owner_id, owner_name, from_card, used, to_copy, to_card) VALUES ($1, $2, $3, $4, $5, $6)",
+                             (uid, name, card["id"], len(victims), copy_id, new_card))
+    logger.info(f"🔥 [TCG] {name} fusionne {len(victims)} × « {card['title']} » → carte {new_card}.")
+    asyncio.create_task(check_series(uid))
+    return {"used": len(victims), "card": (await copies_by_id([copy_id]))[0]}
 
 
 # ─────────────────────────── classeur : séries ───────────────────────────
@@ -610,6 +710,9 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
     if word in INFO_COMMANDS:
         await say_status(uid, display)
         return True
+    if word in RANK_COMMANDS:
+        await say_rank(uid, display)
+        return True
     g = giveaway["current"]
     if g and not g.get("done") and word == g["command"]:
         if uid == settings.TWITCH_BROADCASTER_ID or T.is_bot_name(name) or uid in g["entries"]:
@@ -620,6 +723,7 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
 
 
 INFO_COMMANDS = ("cartes", "tcg")
+RANK_COMMANDS = ("collection", "classement")
 
 
 # ─────────────────────────── giveaway de boosters ───────────────────────────

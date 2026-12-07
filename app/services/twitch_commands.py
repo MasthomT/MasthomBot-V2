@@ -310,6 +310,28 @@ class ChatCommandsMixin:
             return
         await safe_send(ctx.channel, f"🃏 Moment proposé pour le TCG : « {text[:80]} » — le streamer décidera de sa rareté !")
 
+    @commands.command(name='citation')
+    async def cmd_citation(self, ctx, *, content: str = None):
+        """!citation <phrase> - <auteur> : tout le monde propose une citation culte pour le TCG (validée ensuite dans l'admin › Cartes)."""
+        import time as _t
+        name = ctx.author.name
+        last = getattr(self, "_citation_last", {})
+        self._citation_last = last
+        if _t.time() - last.get(name.lower(), 0) < 60:
+            return
+        if not (content or "").strip():
+            return await safe_send(ctx.channel, f"@{name} écris la citation après la commande : !citation Je ne rage jamais - masthom")
+        from app.services import tcg_service
+        try:
+            card = await tcg_service.propose_citation(content, name)
+        except ValueError as e:
+            return await safe_send(ctx.channel, f"@{name} citation refusée ({e}).")
+        except Exception as e:
+            logger.error(f"❌ [TCG] Proposition de citation impossible : {e}")
+            return
+        last[name.lower()] = _t.time()
+        await safe_send(ctx.channel, f"💬 Citation proposée pour le TCG : « {card['title'][:70]} » {card['subtitle']} — le streamer la validera peut-être !")
+
     @commands.command(name='renotif')
     async def cmd_renotif(self, ctx):
         from app.services.bot_system_commands_service import msg as syscmd_msg

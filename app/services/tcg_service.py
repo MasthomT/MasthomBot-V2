@@ -36,7 +36,7 @@ RARITIES = [
 ]
 RARITY_KEYS = [r[0] for r in RARITIES]
 COPIES = {r[0]: r[2] for r in RARITIES}
-TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "emote", "commande", "record", "felix", "champion", "moment"]
+TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "emote", "commande", "record", "felix", "champion", "citation", "moment"]
 PEOPLE = ("viewer", "moderateur")   # cartes d'une personne du t'chat (un modo a une carte Modérateur)
 STATUSES = ["draft", "published", "proposed", "rejected", "retired"]
 # Part des cartes d'un type (du meilleur au moins bon) pour chaque rareté calculée.
@@ -255,7 +255,7 @@ async def _command_rows() -> list:
 # Classeur : une série par type (les Streamers partenaires à part de Masthou, les Full Art ensemble).
 SERIES = {"viewer": "Viewers", "moderateur": "Modérateurs", "clip": "Clips", "clipper": "Clippers", "categorie": "Catégories",
           "streamer": "Masthou", "partenaire": "Streamers partenaires", "emote": "Emotes", "commande": "Commandes",
-          "record": "Records", "felix": "Félix", "champion": "Champions", "moment": "Moments", "fullart": "Full Art"}
+          "record": "Records", "felix": "Félix", "champion": "Champions", "citation": "Citations", "moment": "Moments", "fullart": "Full Art"}
 SERIES_SQL = ("(CASE WHEN c.variant = 'fullart' THEN 'fullart' WHEN c.type = 'streamer' AND c.ref LIKE 'partner-%' THEN 'partenaire' "
               "ELSE c.type END)")
 
@@ -1083,6 +1083,39 @@ async def update_card(card_id: int, data: dict) -> dict:
     async with get_db_connection() as db:
         await db.execute(f"UPDATE tcg_cards SET {', '.join(dict.fromkeys(sets))} WHERE id = ${len(vals)}", tuple(vals))
     return await get_card(card_id)
+
+
+def parse_citation(text: str) -> tuple:
+    """« !citation la phrase - auteur » ou « !citation @auteur la phrase » → (phrase, auteur)."""
+    text = (text or "").strip().strip("«»\"“” ")
+    author = ""
+    m = re.match(r"^@(\w{2,25})\s+(.+)$", text)
+    if m:
+        author, text = m.group(1), m.group(2)
+    else:
+        m = re.match(r"^(.+?)\s+[-–—]\s*@?(\w{2,25})$", text)
+        if m:
+            text, author = m.group(1), m.group(2)
+    return text.strip().strip("«»\"“” "), author
+
+
+async def propose_citation(raw: str, proposer: str) -> dict:
+    quote, author = parse_citation(raw)
+    if len(quote) < 6:
+        raise ValueError("trop courte")
+    async with get_db_connection() as db:
+        pending = (await (await db.execute("SELECT count(*) AS n FROM tcg_cards WHERE type = 'citation' AND status = 'proposed' AND lower(proposed_by) = lower($1)",
+                                           (proposer,))).fetchone())["n"]
+        if pending >= 5:
+            raise ValueError("déjà 5 citations en attente")
+        img = ""
+        if author:
+            row = await (await db.execute("SELECT c.image FROM tcg_cards c JOIN viewers v ON v.twitch_id = c.ref WHERE c.type IN ('viewer', 'moderateur') "
+                                          "AND lower(v.username) = lower($1) AND c.image <> '' LIMIT 1", (author,))).fetchone()
+            img = row["image"] if row else ""
+    card = await create_card({"type": "citation", "title": quote[:80], "subtitle": f"— {author}" if author else "— le t'chat",
+                              "flavor": f"« {quote[:300]} »", "image": img, "rarity": "rare"}, status="proposed", proposed_by=proposer)
+    return await update_card(card["id"], {"info": [["Dite par", author or "le t'chat"], ["Proposée par", proposer]]})
 
 
 async def create_card(data: dict, status: str = "draft", proposed_by: str = "") -> dict:

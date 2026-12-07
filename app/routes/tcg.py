@@ -192,8 +192,33 @@ async def api_me(identity: ViewerIdentity = Depends(require_viewer)):
     rc = full["recycle"]
     return {"boosters": await B.list_boosters(identity.user_id), "hidden": await B.hidden_cards(identity.user_id),
             "kinds": {k: v["name"] for k, v in B.KINDS.items()}, "live": await B._is_live(), "show_rarities": list(B.SHOW_RARITIES),
+            "fusion": full["fusion"],
             "recycle": {"enabled": rc["enabled"], "values": rc["shards"], "shards": await B.get_shards(identity.user_id), "foil_mult": full["foil"]["mult"],
                         "shop": [{"cost": a, "kind": b, "name": B.KINDS[b]["name"]} for a, b in rc["shop"]]}}
+
+
+@public_router.get("/api/tcg/leaderboard")
+async def api_leaderboard():
+    """Top 10 des collectionneurs (public)."""
+    board = await B.leaderboard()
+    return {"top": [{k: x[k] for k in ("rank", "name", "cards", "mythics", "series", "foils", "score")} for x in board[:10]], "players": len(board),
+            "points": {"rarity": B.SCORE_RARITY, "foil": B.SCORE_FOIL, "series": B.SCORE_SERIES}}
+
+
+@public_router.get("/api/tcg/rank")
+async def api_rank(identity: ViewerIdentity = Depends(require_viewer)):
+    board = await B.leaderboard()
+    me = next((x for x in board if x["owner_id"] == str(identity.user_id)), None)
+    return {"me": me and {k: me[k] for k in ("rank", "name", "cards", "mythics", "series", "foils", "score")}, "players": len(board)}
+
+
+@public_router.post("/api/tcg/fuse/{card_id}")
+async def api_fuse(card_id: int, identity: ViewerIdentity = Depends(require_viewer)):
+    try:
+        res = await B.fuse(identity.user_id, card_id)
+    except ValueError as e:
+        _err(e)
+    return {"used": res["used"], "card": _public(res["card"], ("copy_id", "serial", "owner", "foil"))}
 
 
 @public_router.get("/api/tcg/binder")

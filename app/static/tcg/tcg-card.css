@@ -375,3 +375,13 @@
 .tcg.fullart .tcg-face { padding: calc(var(--w) * .014); }
 .tcg-fa { display: inline-block; margin-right: .45em; padding: 0 .5em; border-radius: 99px; font-size: .9em; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
   color: #0b0d16; background: linear-gradient(90deg, var(--c), color-mix(in srgb, var(--c) 45%, #fff)); text-shadow: none; }
+
+/* ── Citation : la phrase entre guillemets ── */
+.tcg.t-citation { --t: #f9a8d4; }
+.tcg-art .pic.quote { display: flex; align-items: center; justify-content: center; padding: 6% 12%; box-sizing: border-box;
+  background: radial-gradient(120% 90% at 30% 20%, color-mix(in srgb, var(--t) 28%, #15121e), #08070d 75%); }
+.tcg-art .pic.quote p { margin: 0; font-style: italic; font-weight: 600; font-size: .95em; line-height: 1.25; text-align: center; color: #fff;
+  display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; text-shadow: 0 .1em .4em #000; }
+.tcg-art .pic.quote .qm { position: absolute; left: 4%; top: -4%; font-style: normal; font-size: 3.4em; line-height: 1; color: var(--t); opacity: .55; font-family: Georgia, serif; }
+.tcg-art .pic.quote .qm.end { left: auto; right: 4%; top: auto; bottom: -14%; }
+.tcg.t-citation .tcg-flavor { display: none; }

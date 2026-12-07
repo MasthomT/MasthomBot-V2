@@ -196,3 +196,17 @@ def test_fullart_rarity_and_cards():
 def test_completed_series():
     assert B.completed_series({"clip": 3, "emote": 2}, {"clip": [1, 2, 3], "emote": [9]}) == {"clip"}
     assert B.completed_series({"clip": 0}, {}) == set()
+
+
+def test_fusion_victims_keep_best_and_foils():
+    copies = [{"id": i, "serial": s, "foil": f} for i, s, f in [(1, 4, False), (2, 9, True), (3, 12, False), (4, 30, False), (5, 31, False), (6, 40, False), (7, 41, False)]]
+    # gardé : la brillante (id 2) ; fondus : les 5 normales aux plus grands numéros
+    assert sorted(B.fusion_victims(copies, 5)) == [3, 4, 5, 6, 7]
+    assert B.fusion_victims(copies[:5], 5) == []          # pas assez de doubles
+
+
+def test_collection_score_and_citation():
+    assert B.collection_score(["base", "mythique", "unique"], foils=2, series=1) == 1 + 100 + 250 + 20 + 200
+    assert T.parse_citation("Je ne rage jamais - masthom") == ("Je ne rage jamais", "masthom")
+    assert T.parse_citation("@moineuh WAZZAAA") == ("WAZZAAA", "moineuh")
+    assert T.parse_citation("juste une phrase") == ("juste une phrase", "")
