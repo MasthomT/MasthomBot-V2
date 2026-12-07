@@ -207,12 +207,12 @@ async def admin_stats_page(request: Request):
                     "timestamp": format_date(row["timestamp"])
                 })
 
-            # 5. DERNIERS CONNECTÉS (UNIQUEMENT SUR LE WEB FEL-X)
+            # 5. CONNECTÉS SUR FEL-X (10 derniers jours) : toute page du site connectée compte (voir viewer_auth._note_web_seen)
             cursor = await conn.execute(f"""
                 SELECT username, last_web_login FROM viewers 
                 WHERE LOWER(username) NOT IN {EXCLUSION_LIST}
                 AND last_web_login >= NOW() - INTERVAL '10 days'
-                ORDER BY last_web_login DESC LIMIT 40
+                ORDER BY last_web_login DESC LIMIT 500
             """)
             raw_last_seen = await cursor.fetchall()
             

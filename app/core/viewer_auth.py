@@ -10,6 +10,7 @@ Désormais, une identité viewer est prouvée par :
      Twitch (/auth/callback) ou un appel /api/auth/session authentifié.
 """
 
+import asyncio
 import hashlib
 import logging
 import time
@@ -102,16 +103,52 @@ def viewer_id_from_cookie(request: Request) -> Optional[str]:
         return None  # ancien cookie en clair ou falsifié : ignoré
 
 
+# ── « Sur FEL-X » (statistiques admin) : toute visite connectée compte, quelle que soit la page du site ──
+_SEEN_EVERY = 60          # au plus une écriture par viewer et par minute
+_seen: dict[str, float] = {}
+_seen_tasks: set = set()
+
+
+async def _mark_web_seen(identity: ViewerIdentity) -> None:
+    try:
+        from app.core.database import get_db_connection
+        async with get_db_connection() as conn:
+            cur = await conn.execute("UPDATE viewers SET last_web_login = NOW() WHERE twitch_id = $1 RETURNING twitch_id", (identity.user_id,))
+            if not await cur.fetchone() and identity.login:
+                # connecté sur le site sans être encore connu du bot : on le crée (comme le fait la page d'accueil)
+                await conn.execute("INSERT INTO viewers (twitch_id, username, points, messages, watchtime, last_web_login) "
+                                   "VALUES ($1, $2, 0, 0, 0, NOW()) ON CONFLICT (twitch_id) DO UPDATE SET last_web_login = NOW()",
+                                   (identity.user_id, identity.login))
+    except Exception as e:
+        logger.warning(f"⚠️ [VIEWER AUTH] Dernière visite non enregistrée : {e}")
+
+
+def _note_web_seen(identity: ViewerIdentity) -> None:
+    now = time.time()
+    if now - _seen.get(identity.user_id, 0) < _SEEN_EVERY:
+        return
+    _seen[identity.user_id] = now
+    if len(_seen) > 5000:
+        for k in [k for k, t in _seen.items() if now - t > _SEEN_EVERY]:
+            _seen.pop(k, None)
+    task = asyncio.create_task(_mark_web_seen(identity))
+    _seen_tasks.add(task)
+    task.add_done_callback(_seen_tasks.discard)
+
+
 async def get_viewer(request: Request) -> Optional[ViewerIdentity]:
     """Identité prouvée du viewer, ou None."""
     auth = request.headers.get("authorization", "")
+    identity = None
     if auth[:7].lower() == "bearer ":
         token = auth[7:].strip()
-        if token:
-            return await _validate_token(token)
-        return None
-    cookie_id = viewer_id_from_cookie(request)
-    return ViewerIdentity(user_id=cookie_id) if cookie_id else None
+        identity = await _validate_token(token) if token else None
+    else:
+        cookie_id = viewer_id_from_cookie(request)
+        identity = ViewerIdentity(user_id=cookie_id) if cookie_id else None
+    if identity:
+        _note_web_seen(identity)
+    return identity
 
 
 async def require_viewer(request: Request) -> ViewerIdentity:
