@@ -1,4 +1,5 @@
 """TCG : rareté relative à la chaîne (rang dans le type) et puissance des cartes."""
+import copy
 from app.services import tcg_service as T
 
 
@@ -196,6 +197,14 @@ def test_fullart_rarity_and_cards():
 def test_completed_series():
     assert B.completed_series({"clip": 3, "emote": 2}, {"clip": [1, 2, 3], "emote": [9]}) == {"clip"}
     assert B.completed_series({"clip": 0}, {}) == set()
+
+
+def test_series_min_cards():
+    cur = copy.deepcopy(B.DEFAULT_CONFIG)
+    assert B.DEFAULT_CONFIG["series"]["min_cards"] == 5
+    assert B.clean_config({"series": {"kind": "xl", "min_cards": 8}}, cur)["series"] == {"kind": "xl", "min_cards": 8}
+    assert B.clean_config({"series": {"kind": "xl", "min_cards": 0}}, cur)["series"]["min_cards"] == 5     # vide → défaut
+    assert B.clean_config({"series": {"kind": "xl", "min_cards": 9999}}, cur)["series"]["min_cards"] == 500
 
 
 def test_fusion_victims_keep_best_and_foils():

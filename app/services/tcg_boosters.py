@@ -64,7 +64,7 @@ DEFAULT_CONFIG = {
     # exemplaire brillant : tiré au hasard à la création (toutes raretés sauf 1 of 1) ; recyclé, il rapporte « mult » fois plus d'éclats
     "foil": {"chance": 5.0, "mult": 3},
     # série du classeur complétée (toutes les cartes publiées d'une série) : un booster, une seule fois par série
-    "series": {"kind": "premium"},
+    "series": {"kind": "premium", "min_cards": 5},      # une série ne compte qu'à partir de min_cards cartes publiées
     # fusion : N doubles d'une même carte (on garde toujours un exemplaire, les brillants ne partent pas) → une carte du même type, un cran plus rare
     "fusion": {"enabled": True, "count": 5},
 }
@@ -198,7 +198,8 @@ def clean_config(new: dict, current: dict) -> dict:
     if isinstance(new.get("fusion"), dict):
         cfg["fusion"] = {"enabled": bool(new["fusion"].get("enabled")), "count": max(2, min(20, int(new["fusion"].get("count") or 5)))}
     if isinstance(new.get("series"), dict):
-        cfg["series"] = {"kind": kind(new["series"].get("kind"))}
+        cfg["series"] = {"kind": kind(new["series"].get("kind")),
+                         "min_cards": max(1, min(500, int(new["series"].get("min_cards") or cfg["series"].get("min_cards") or 5)))}
     if new.get("open_command"):
         cfg["open_command"] = str(new["open_command"]).strip().lstrip("!").lower()[:25] or "ouvrir"
     return cfg
@@ -498,8 +499,10 @@ async def fuse(owner_id: str, card_id: int) -> dict:
 # ─────────────────────────── classeur : séries ───────────────────────────
 async def _series_counts(db, owner_id: str | None = None):
     """Total de cartes publiées par série, et (si owner_id) les cartes de chaque série que le viewer possède."""
+    least = int((await get_config())["series"].get("min_cards") or 1)
     totals = {r["s"]: r["n"] for r in await (await db.execute(
-        f"SELECT {T.SERIES_SQL} AS s, count(*) AS n FROM tcg_cards c WHERE c.status = 'published' GROUP BY 1")).fetchall()}
+        f"SELECT {T.SERIES_SQL} AS s, count(*) AS n FROM tcg_cards c WHERE c.status = 'published' GROUP BY 1")).fetchall()
+              if r["n"] >= least}      # une série trop petite (1 carte…) ne se « complète » pas : elle attend d'avoir assez de cartes
     owned = {}
     if owner_id:
         cur = await db.execute(f"SELECT DISTINCT {T.SERIES_SQL} AS s, c.id FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "

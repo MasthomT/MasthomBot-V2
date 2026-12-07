@@ -152,7 +152,10 @@
                             <div><label class="lbl">Diamant</label><select class="inp kind none" data-c="trophy.Diamant"></select></div>
                         </div>
                     </div>
-                    <div><label class="lbl">Série du classeur complétée (une fois par série)</label><select class="inp kind none" data-c="series.kind"></select></div>
+                    <div class="grid grid-cols-2 gap-3 items-end">
+                        <div><label class="lbl">Série du classeur complétée (une fois par série)</label><select class="inp kind none" data-c="series.kind"></select></div>
+                        <div><label class="lbl">Cartes minimum pour qu'une série compte</label><input type="number" min="1" max="500" class="inp" data-c="series.min_cards"></div>
+                    </div>
                     <div class="grid grid-cols-2 gap-3 items-end">
                         <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="fusion.enabled"> Fusion ouverte sur fel-x.icu</label>
                         <div><label class="lbl">Doubles fondus pour une carte un cran plus rare</label><input type="number" min="2" max="20" class="inp" data-c="fusion.count"></div>
