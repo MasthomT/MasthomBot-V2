@@ -244,6 +244,11 @@ class MasthbotTwitch(ChatCommandsMixin, TimersMixin, commands.Bot):
                 return
         except Exception as e:
             logger.error(f"❌ [TCG] T'chat : {e}")
+        try:   # TCG : « Répondre » à un message culte + !citation
+            if await self.citation_from_reply(message):
+                return
+        except Exception as e:
+            logger.error(f"❌ [TCG] Citation par réponse : {e}")
         username = message.author.name.lower()
         display_name = message.author.display_name or message.author.name
         config = await self.get_db_config()

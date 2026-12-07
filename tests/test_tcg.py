@@ -219,3 +219,12 @@ def test_trade_side():
     for bad in ([], [1, 2, 3, 4, 5, 6]):
         with pytest.raises(ValueError):
             check_side(bad)
+
+
+def test_citation_par_reponse():
+    from app.services.tcg_service import reply_quote, unescape_tag
+    assert unescape_tag(r"Je\sne\srage\sjamais\:\svraiment\\") == "Je ne rage jamais; vraiment\\"
+    tags = {"reply-parent-msg-body": r"@bob\sc'est\sle\sjeu\sma\spauvre\sLucette",
+            "reply-parent-display-name": "MiniMoineuh", "reply-parent-user-login": "minimoineuh"}
+    assert reply_quote(tags) == ("c'est le jeu ma pauvre Lucette", "MiniMoineuh", "minimoineuh")
+    assert reply_quote({}) == ("", "", "")

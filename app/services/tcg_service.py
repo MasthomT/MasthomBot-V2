@@ -1099,8 +1099,30 @@ def parse_citation(text: str) -> tuple:
     return text.strip().strip("«»\"“” "), author
 
 
-async def propose_citation(raw: str, proposer: str) -> dict:
-    quote, author = parse_citation(raw)
+def unescape_tag(value: str) -> str:
+    """Valeur d'un tag IRC Twitch (\\s = espace, \\: = point-virgule…) → texte normal."""
+    return re.sub(r"\\(.)", lambda m: {"s": " ", ":": ";", "\\": "\\", "r": "", "n": " "}.get(m.group(1), m.group(1)), value or "")
+
+
+def reply_quote(tags: dict) -> tuple:
+    """Message auquel on répond (« Répondre » sur Twitch) → (phrase, pseudo affiché, login), ou ("", "", "")."""
+    body = unescape_tag((tags or {}).get("reply-parent-msg-body", "")).strip()
+    body = re.sub(r"^@\w+[,:]?\s+", "", body)          # le message cité était lui-même une réponse
+    login = (tags or {}).get("reply-parent-user-login", "")
+    name = unescape_tag((tags or {}).get("reply-parent-display-name", "")) or login
+    return body, name, login
+
+
+async def propose_citation(raw: str, proposer: str, author: str = "", author_login: str = "") -> dict:
+    """raw = « la phrase - auteur » tapée après !citation, ou la phrase d'un message auquel on répond (author donné)."""
+    if author:
+        quote = (raw or "").strip().strip("«»\"“” ")
+    else:
+        quote, author = parse_citation(raw)
+    if quote.startswith("!"):
+        raise ValueError("c'est une commande, pas une citation")
+    if author and is_bot_name(author_login or author):
+        raise ValueError("on ne cite pas un bot")
     if len(quote) < 6:
         raise ValueError("trop courte")
     async with get_db_connection() as db:
@@ -1111,7 +1133,7 @@ async def propose_citation(raw: str, proposer: str) -> dict:
         img = ""
         if author:
             row = await (await db.execute("SELECT c.image FROM tcg_cards c JOIN viewers v ON v.twitch_id = c.ref WHERE c.type IN ('viewer', 'moderateur') "
-                                          "AND lower(v.username) = lower($1) AND c.image <> '' LIMIT 1", (author,))).fetchone()
+                                          "AND lower(v.username) = lower($1) AND c.image <> '' LIMIT 1", (author_login or author,))).fetchone()
             img = row["image"] if row else ""
     card = await create_card({"type": "citation", "title": quote[:80], "subtitle": f"— {author}" if author else "— le t'chat",
                               "flavor": f"« {quote[:300]} »", "image": img, "rarity": "rare"}, status="proposed", proposed_by=proposer)

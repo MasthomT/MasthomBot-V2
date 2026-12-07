@@ -312,25 +312,44 @@ class ChatCommandsMixin:
 
     @commands.command(name='citation')
     async def cmd_citation(self, ctx, *, content: str = None):
-        """!citation <phrase> - <auteur> : tout le monde propose une citation culte pour le TCG (validée ensuite dans l'admin › Cartes)."""
+        """!citation <phrase> - <auteur> : tout le monde propose une citation culte pour le TCG (validée ensuite dans l'admin › Cartes).
+        Le plus simple : « Répondre » au message culte et écrire !citation (voir citation_from_reply)."""
+        if not (content or "").strip():
+            return await safe_send(ctx.channel, f"@{ctx.author.name} pour proposer une citation : clique sur « Répondre » sous le message culte "
+                                                f"et écris !citation (ou : !citation la phrase - pseudo)")
+        await self.send_citation(ctx.channel, ctx.author.name, content)
+
+    async def citation_from_reply(self, message) -> bool:
+        """« Répondre » à un message + !citation : la phrase, son auteur et le proposant sont repris tels quels.
+        Renvoie True si le message était bien une citation par réponse (déjà traitée)."""
+        import re as _re
+        tags = message.tags or {}
+        if not tags.get("reply-parent-msg-body"):
+            return False
+        body = _re.sub(r"^@\w+[,:]?\s+", "", (message.content or "").strip())   # Twitch ajoute « @auteur » devant la réponse
+        if body.split(" ", 1)[0].lower() != "!citation":
+            return False
+        from app.services import tcg_service
+        quote, author, login = tcg_service.reply_quote(tags)
+        await self.send_citation(message.channel, message.author.name, quote, author or "le t'chat", login)
+        return True
+
+    async def send_citation(self, channel, name: str, raw: str, author: str = "", login: str = ""):
         import time as _t
-        name = ctx.author.name
         last = getattr(self, "_citation_last", {})
         self._citation_last = last
         if _t.time() - last.get(name.lower(), 0) < 60:
             return
-        if not (content or "").strip():
-            return await safe_send(ctx.channel, f"@{name} écris la citation après la commande : !citation Je ne rage jamais - masthom")
         from app.services import tcg_service
         try:
-            card = await tcg_service.propose_citation(content, name)
+            card = await tcg_service.propose_citation(raw, name, author, login)
         except ValueError as e:
-            return await safe_send(ctx.channel, f"@{name} citation refusée ({e}).")
+            return await safe_send(channel, f"@{name} citation refusée ({e}).")
         except Exception as e:
             logger.error(f"❌ [TCG] Proposition de citation impossible : {e}")
             return
         last[name.lower()] = _t.time()
-        await safe_send(ctx.channel, f"💬 Citation proposée pour le TCG : « {card['title'][:70]} » {card['subtitle']} — le streamer la validera peut-être !")
+        await safe_send(channel, f"💬 Citation proposée pour le TCG : « {card['title'][:70]} » {card['subtitle']} (par @{name}) — le streamer la validera peut-être !")
 
     @commands.command(name='renotif')
     async def cmd_renotif(self, ctx):
