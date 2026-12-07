@@ -53,6 +53,8 @@ DEFAULT_CONFIG = {
                 "shop": [[30, "booster"], [100, "xl"]]},
     # exemplaire brillant : tiré au hasard à la création (toutes raretés sauf 1 of 1) ; recyclé, il rapporte « mult » fois plus d'éclats
     "foil": {"chance": 5.0, "mult": 3},
+    # série du classeur complétée (toutes les cartes publiées d'une série) : un booster, une seule fois par série
+    "series": {"kind": "premium"},
 }
 
 _lock = asyncio.Lock()          # tirages / attributions de numéros de série
@@ -89,6 +91,8 @@ async def ensure_tables():
                          "card_id INTEGER NOT NULL, serial INTEGER NOT NULL, rarity TEXT NOT NULL, shards INTEGER NOT NULL, "
                          "created_at TIMESTAMPTZ NOT NULL DEFAULT now())")
         await db.execute("ALTER TABLE tcg_recycled ADD COLUMN IF NOT EXISTS foil BOOLEAN NOT NULL DEFAULT FALSE")
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_series_done (owner_id TEXT NOT NULL, series TEXT NOT NULL, owner_name TEXT NOT NULL DEFAULT '', "
+                         "completed_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (owner_id, series))")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_talkers (live_id TEXT NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, "
                          "first_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (live_id, user_id))")
     _ready = True
@@ -150,6 +154,8 @@ def clean_config(new: dict, current: dict) -> dict:
         f = new["foil"]
         cfg["foil"] = {"chance": round(max(0.0, min(100.0, float(f.get("chance", cfg["foil"]["chance"]) or 0))), 2),
                        "mult": max(1, min(20, int(f.get("mult", cfg["foil"]["mult"]) or 1)))}
+    if isinstance(new.get("series"), dict):
+        cfg["series"] = {"kind": kind(new["series"].get("kind"))}
     if new.get("open_command"):
         cfg["open_command"] = str(new["open_command"]).strip().lstrip("!").lower()[:25] or "ouvrir"
     return cfg
@@ -315,6 +321,7 @@ async def open_booster(owner_id: str, booster_id: int | None = None) -> dict:
         raise ValueError("Aucune carte disponible pour le moment.")
     async with get_db_connection() as db:
         await db.execute("UPDATE tcg_boosters SET cards = $1 WHERE id = $2", (json.dumps(ids), b["id"]))
+    asyncio.create_task(check_series(str(owner_id)))
     return {"booster": {"id": b["id"], "kind": b["kind"], "name": KINDS[b["kind"]]["name"]}, "owner": b["owner_name"],
             "cards": await copies_by_id(ids)}
 
@@ -332,7 +339,65 @@ async def reveal(owner_id: str, copy_id: int) -> dict:
                                (int(copy_id), str(owner_id)))
         if not await cur.fetchone():
             raise ValueError("Carte introuvable ou déjà découverte.")
+    asyncio.create_task(check_series(str(owner_id)))
     return (await copies_by_id([int(copy_id)]))[0]
+
+
+# ─────────────────────────── classeur : séries ───────────────────────────
+async def _series_counts(db, owner_id: str | None = None):
+    """Total de cartes publiées par série, et (si owner_id) les cartes de chaque série que le viewer possède."""
+    totals = {r["s"]: r["n"] for r in await (await db.execute(
+        f"SELECT {T.SERIES_SQL} AS s, count(*) AS n FROM tcg_cards c WHERE c.status = 'published' AND c.type <> 'champion' GROUP BY 1")).fetchall()}
+    owned = {}
+    if owner_id:
+        cur = await db.execute(f"SELECT DISTINCT {T.SERIES_SQL} AS s, c.id FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
+                               "WHERE k.owner_id = $1 AND k.revealed IS NOT FALSE AND c.status = 'published' AND c.type <> 'champion'", (str(owner_id),))
+        for r in await cur.fetchall():
+            owned.setdefault(r["s"], []).append(r["id"])
+    return totals, owned
+
+
+async def binder(owner_id: str) -> list:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        totals, owned = await _series_counts(db, owner_id)
+        done = {r["series"] for r in await (await db.execute("SELECT series FROM tcg_series_done WHERE owner_id = $1", (str(owner_id),))).fetchall()}
+    return [{"key": k, "name": name, "total": totals[k], "ids": sorted(owned.get(k, [])), "done": k in done}
+            for k, name in T.SERIES.items() if totals.get(k)]
+
+
+def completed_series(totals: dict, owned: dict) -> set:
+    return {k for k, n in totals.items() if n and len(set(owned.get(k, []))) >= n}
+
+
+async def check_series(owner_id: str):
+    """Une série vient d'être complétée : on la note (une seule fois), booster + annonce dans le t'chat."""
+    try:
+        await ensure_tables()
+        async with get_db_connection() as db:
+            totals, owned = await _series_counts(db, owner_id)
+            full = completed_series(totals, owned)
+            if not full:
+                return
+            name_row = await (await db.execute("SELECT owner_name FROM tcg_copies WHERE owner_id = $1 ORDER BY obtained_at DESC LIMIT 1", (owner_id,))).fetchone()
+            name = name_row["owner_name"] if name_row else owner_id
+            new = []
+            for k in sorted(full):
+                cur = await db.execute("INSERT INTO tcg_series_done (owner_id, series, owner_name) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING series",
+                                       (owner_id, k, name))
+                if await cur.fetchone():
+                    new.append(k)
+        if not new:
+            return
+        kind = (await get_config())["series"]["kind"]
+        for k in new:
+            label = T.SERIES.get(k, k)
+            if kind:
+                await grant_booster(owner_id, name, kind, f"série {label}")
+            logger.info(f"📒 [TCG] {name} complète la série {label}.")
+            await _say(f"📒 @{name} complète la série « {label} » du classeur Fel-X !" + (f" +1 {KINDS[kind]['name']} 🎁" if kind else "") + " ➜ fel-x.icu/cartes")
+    except Exception as e:
+        logger.error(f"❌ [TCG] Séries de {owner_id} : {e}")
 
 
 async def history(limit: int = 100) -> list:
@@ -846,6 +911,7 @@ async def catch_drop(user_id: str, display: str):
         return
     d["until"] = time.time() + 8           # le gagnant reste affiché quelques secondes
     d["foil"] = shiny
+    asyncio.create_task(check_series(str(user_id)))
     await _say(f"🎉 @{display} attrape « {d['card']['title']} » ({T.RARITIES[ORDER.index(d['card']['rarity'])][1]}{' ✨ BRILLANTE' if shiny else ''}) ! "
                "Elle est dans sa collection sur fel-x.icu/cartes.")
 

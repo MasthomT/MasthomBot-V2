@@ -110,6 +110,15 @@
     return (img ? '<div class="pic" style="background-image:url(' + img + ')"></div>' : ph)
       + (av ? '<div class="av" style="background-image:url(' + av + ')"></div>' : '');
   }
+  // Full Art : l'illustration remplit toute la carte, sous les textes
+  function bleed(card) {
+    const img = url(card.image);
+    if (card.type === 'emote') {
+      return '<div class="tcg-bleed emo">' + (img ? '<i class="bg" style="background-image:url(' + img + ')"></i><i class="big" style="background-image:url(' + img + ')"></i>' : '') + '</div>';
+    }
+    const hi = img.replace(/-285x380\./, '-570x760.');      // jaquette Twitch en plus grand
+    return '<div class="tcg-bleed">' + (img ? '<i class="cover" style="background-image:url(' + hi + ')"></i>' : '') + '</div>';
+  }
   const SWORD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14.5 17.5 L3 6 V3 H6 L17.5 14.5"/><path d="M13 19 L19 13 M16 16 L20 20 M19 21 L21 19"/></svg>';
   const SHIELD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3 L20 6 V12 C20 16.5 16.5 19.8 12 21 C7.5 19.8 4 16.5 4 12 V6 Z"/></svg>';
 
@@ -138,7 +147,8 @@
     opts = opts || {};
     const r = RAR[card.rarity] ? card.rarity : 'base';
     const el = document.createElement('div');
-    el.className = 'tcg r-' + r + ' t-' + (TYPES[card.type] ? card.type : 'moment') + (opts.locked ? ' locked' : '') + (card.foil ? ' foil' : '');
+    const fa = card.variant === 'fullart';
+    el.className = 'tcg r-' + r + ' t-' + (TYPES[card.type] ? card.type : 'moment') + (opts.locked ? ' locked' : '') + (card.foil ? ' foil' : '') + (fa ? ' fullart' : '');
     if (opts.width) el.style.setProperty('--w', opts.width + 'px');
     const max = card.copies || 0;
     const ser = card.serial ? (max === 1 ? '1 / 1' : '#' + card.serial + ' / ' + max) : (max === 1 ? 'Unique' : max + ' ex.');
@@ -146,12 +156,12 @@
     const special = max > 1 && card.serial ? (card.serial === 1 ? 'N° 1' : card.serial === max ? 'Dernier' : '') : '';
     if (special) el.classList.add('special');
     const info = (card.info || []).slice(0, 2).map(i => '<div><span>' + esc(i[0]) + '</span><b>' + esc(i[1]) + '</b></div>').join('');
-    el.innerHTML = '<div class="tcg-face"><div class="tcg-in">'
+    el.innerHTML = '<div class="tcg-face"><div class="tcg-in">' + (fa ? bleed(card) : '')
       + '<div class="tcg-top"><span class="tcg-type"><svg viewBox="0 0 24 24" fill="currentColor">' + (TICON[card.type] || TICON.moment) + '</svg>' + esc(TYPES[card.type] || card.type) + '</span>'
       + '<span class="tcg-rar"><svg viewBox="0 0 24 24" fill="currentColor">' + GEM[r] + '</svg>' + RAR[r].name + '</span></div>'
       + '<div class="tcg-title" title="' + esc(card.title) + '">' + esc(card.title) + '</div>'
-      + '<div class="tcg-sub">' + esc(card.subtitle) + '</div>'
-      + '<div class="tcg-art">' + art(card) + (card.foil ? '<span class="tcg-fbadge">✦ Brillante</span>' : '') + '</div>'
+      + '<div class="tcg-sub">' + (fa ? '<span class="tcg-fa">Full Art</span>' : '') + esc(card.subtitle) + '</div>'
+      + '<div class="tcg-art">' + (fa ? '' : art(card)) + (card.foil ? '<span class="tcg-fbadge">✦ Brillante</span>' : '') + '</div>'
       + (info ? '<div class="tcg-info">' + info + '</div>' : '')
       + '<div class="tcg-flavor">' + esc(card.flavor).replace(/\n/g, '<br>') + '</div>'
       + (card.link && /^https:\/\//.test(card.link) ? '<a class="tcg-act" href="' + esc(card.link) + '" target="_blank" rel="noopener">' + esc(card.link_label || 'Voir') + '</a>' : '')

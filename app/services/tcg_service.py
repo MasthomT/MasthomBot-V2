@@ -99,6 +99,8 @@ async def ensure_tables():
         await db.execute("CREATE INDEX IF NOT EXISTS tcg_copies_owner ON tcg_copies (owner_id)")
         # son / vidéo joué par la carte (cartes Commande)
         await db.execute("ALTER TABLE tcg_cards ADD COLUMN IF NOT EXISTS media TEXT NOT NULL DEFAULT ''")
+        # version d'une carte (« fullart » : l'illustration remplit toute la carte) — une carte à part, plus rare
+        await db.execute("ALTER TABLE tcg_cards ADD COLUMN IF NOT EXISTS variant TEXT NOT NULL DEFAULT ''")
         # combien de fois chaque emote de la chaîne passe dans le t'chat (compté depuis l'arrivée des cartes Emote)
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_emote_uses (emote_id TEXT PRIMARY KEY, uses INTEGER NOT NULL DEFAULT 0, "
                          "updated_at TIMESTAMPTZ NOT NULL DEFAULT now())")
@@ -245,6 +247,36 @@ async def _command_rows() -> list:
             continue
         text = re.sub(r"\bmastho2\w+", "", str(resp.get("text") or "")).replace("{username}", "toi").replace("{input}", "…")
         out.append({**r, "sound": sound, "text": re.sub(r"\s+", " ", text).strip()})
+    return out
+
+
+# Classeur : une série par type (les Streamers partenaires à part de Masthou, les Full Art ensemble). Pas les Champions.
+SERIES = {"viewer": "Viewers", "moderateur": "Modérateurs", "clip": "Clips", "clipper": "Clippers", "categorie": "Catégories",
+          "streamer": "Masthou", "partenaire": "Streamers partenaires", "emote": "Emotes", "commande": "Commandes",
+          "record": "Records", "felix": "Félix", "moment": "Moments", "fullart": "Full Art"}
+SERIES_SQL = ("(CASE WHEN c.variant = 'fullart' THEN 'fullart' WHEN c.type = 'streamer' AND c.ref LIKE 'partner-%' THEN 'partenaire' "
+              "ELSE c.type END)")
+
+
+# Full Art : toutes les Emotes et les Catégories Rare ou mieux, un cran au-dessus de la carte normale (Épique au minimum)
+FULLART_FROM = {"emote": "base", "categorie": "rare"}
+
+
+def fullart_rarity(rarity: str) -> str:
+    up = RARITY_KEYS[min(RARITY_KEYS.index(rarity) + 1, RARITY_KEYS.index("mythique"))]
+    return up if RARITY_KEYS.index(up) >= RARITY_KEYS.index("epique") else "epique"
+
+
+def fullart_cards(cards: list) -> list:
+    """Les versions Full Art des cartes (déjà à leur vraie rareté) : même contenu, ref « fa-… »."""
+    out = []
+    for c in cards:
+        need = FULLART_FROM.get(c["type"])
+        if need is None or c.get("variant") or RARITY_KEYS.index(c["rarity"]) < RARITY_KEYS.index(need):
+            continue
+        r = fullart_rarity(c["rarity"])
+        out.append({**c, "ref": "fa-" + c["ref"], "variant": "fullart", "rarity": r,
+                    "attack": min(999, c["attack"] + BONUS[r] - BONUS[c["rarity"]]), "defense": min(999, c["defense"] + BONUS[r] - BONUS[c["rarity"]])})
     return out
 
 
@@ -748,10 +780,10 @@ async def _upsert(db, card: dict):
     if not row:
         await db.execute(
             "INSERT INTO tcg_cards (type, ref, title, subtitle, image, avatar, info, flavor, link, link_label, signature, "
-            "attack, defense, rarity, score, media) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)",
+            "attack, defense, rarity, score, media, variant) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
             (card["type"], card["ref"], card["title"], card.get("subtitle", ""), card.get("image", ""), card.get("avatar", ""), info,
              card.get("flavor", ""), card.get("link", ""), card.get("link_label", ""), card.get("signature", ""),
-             card["attack"], card["defense"], card["rarity"], float(card.get("score", 0)), card.get("media", "")))
+             card["attack"], card["defense"], card["rarity"], float(card.get("score", 0)), card.get("media", ""), card.get("variant", "")))
         return "new"
     if row["status"] != "draft":
         return "frozen"
@@ -952,12 +984,19 @@ async def sync_all() -> dict:
         async with get_db_connection() as db:
             await _retype_people(db, viewer_cards)
             locked = await _locked_rarities(db)
-            for c in cards:
+            def fix(c):
                 if (c["type"], c["ref"]) in locked:     # rareté fixée : l'attaque/défense suit la vraie rareté
                     lr = locked[(c["type"], c["ref"])]
                     c["attack"] += BONUS[lr] - BONUS[c["rarity"]]; c["defense"] += BONUS[lr] - BONUS[c["rarity"]]
                     c["rarity"] = lr
+            for c in cards:
+                fix(c)
+            fa = fullart_cards(cards)          # d'après la vraie rareté de la carte normale
+            for c in fa:
+                fix(c)
+            for c in cards + fa:
                 counts[await _upsert(db, c)] += 1
+            counts["fullart"] = len(fa)
             counts["removed"] = await _prune_viewers(db, {c["ref"] for c in viewer_cards})
             counts["records_pruned"] = await _prune_records(db, rec_refs, {r["key"] for r in records})
         counts["clips"], counts["clippers"], counts["viewers"], counts["categories"], counts["partners"] = len(clips), len(by), len(viewer_cards), len(cats), len(partners)

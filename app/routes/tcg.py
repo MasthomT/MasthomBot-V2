@@ -18,7 +18,7 @@ public_router = APIRouter(tags=["tcg"])
 admin_router = APIRouter(tags=["tcg_admin"], dependencies=[Depends(require_admin)])
 UPLOAD_DIR = os.path.join("app", "static", "tcg", "uploads")
 PUBLIC_FIELDS = ("id", "type", "rarity", "title", "subtitle", "image", "avatar", "info", "flavor", "link", "link_label",
-                 "signature", "attack", "defense", "copies", "minted", "season", "published_at", "media")
+                 "signature", "attack", "defense", "copies", "minted", "season", "published_at", "media", "variant")
 
 
 def _public(card: dict, extra: tuple = ()) -> dict:
@@ -194,6 +194,12 @@ async def api_me(identity: ViewerIdentity = Depends(require_viewer)):
             "kinds": {k: v["name"] for k, v in B.KINDS.items()}, "live": await B._is_live(), "show_rarities": list(B.SHOW_RARITIES),
             "recycle": {"enabled": rc["enabled"], "values": rc["shards"], "shards": await B.get_shards(identity.user_id), "foil_mult": full["foil"]["mult"],
                         "shop": [{"cost": a, "kind": b, "name": B.KINDS[b]["name"]} for a, b in rc["shop"]]}}
+
+
+@public_router.get("/api/tcg/binder")
+async def api_binder(identity: ViewerIdentity = Depends(require_viewer)):
+    """Classeur : pour chaque série, le nombre de cartes publiées et celles que le viewer possède (les autres restent secrètes)."""
+    return {"series": await B.binder(identity.user_id)}
 
 
 @public_router.post("/api/tcg/recycle/{copy_id}")

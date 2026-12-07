@@ -352,3 +352,26 @@
   background: linear-gradient(120deg, transparent 25%, #fff3c4aa 42%, #ffd25a88 50%, transparent 66%); background-size: 260% 260%; background-position: var(--mx) var(--my); }
 .tcg.tcg.t-champion .tcg-spark { opacity: calc(.15 + var(--o) * .4); background-image: radial-gradient(#ffe9a0 1.2px, transparent 1.6px); background-size: 18px 18px;
   -webkit-mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 60%); mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 60%); }
+
+/* ── Full Art : l'illustration couvre toute la carte, les textes passent par-dessus ── */
+.tcg-bleed { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.tcg-bleed i { position: absolute; background: center / cover no-repeat; }
+.tcg-bleed .cover { inset: 0; transform: scale(1.03); }
+.tcg-bleed.emo .bg { inset: -25%; filter: blur(calc(var(--w) * .07)) saturate(1.6) brightness(.75); background-size: 70%; background-repeat: repeat; }
+.tcg-bleed.emo .big { left: 50%; top: 46%; width: 80%; aspect-ratio: 1; transform: translate(-50%, -50%) rotate(-4deg); background-size: contain;
+  filter: drop-shadow(0 calc(var(--w) * .03) calc(var(--w) * .05) #000c); }
+/* lisibilité : voile en haut et en bas */
+.tcg-bleed::after { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(180deg, #000a 0%, #0000 26%, #0000 48%, #000c 70%, #000e 100%); }
+.tcg.fullart .tcg-in { background: #0b0b12; }
+.tcg.fullart .tcg-in::before, .tcg.fullart .tcg-in::after { display: none; }
+.tcg.fullart .tcg-art { visibility: visible; }
+.tcg.fullart .tcg-title, .tcg.fullart .tcg-sub, .tcg.fullart .tcg-flavor, .tcg.fullart .tcg-info { text-shadow: 0 .08em .3em #000, 0 0 .6em #000a; }
+.tcg.fullart .tcg-sub { color: #e2e0f5; }
+.tcg.fullart .tcg-info div { border-bottom-color: #ffffff30; }
+.tcg.fullart .tcg-info span { color: #d4d2ea; }
+.tcg.fullart .tcg-flavor { color: #f0eefc; }
+.tcg.fullart .tcg-foot { background: linear-gradient(0deg, #000c, transparent); border-top-color: color-mix(in srgb, var(--c) 45%, transparent); }
+.tcg.fullart .tcg-face { padding: calc(var(--w) * .014); }
+.tcg-fa { display: inline-block; margin-right: .45em; padding: 0 .5em; border-radius: 99px; font-size: .9em; font-weight: 800; letter-spacing: .08em; text-transform: uppercase;
+  color: #0b0d16; background: linear-gradient(90deg, var(--c), color-mix(in srgb, var(--c) 45%, #fff)); text-shadow: none; }

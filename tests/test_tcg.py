@@ -181,3 +181,18 @@ def test_champion_leader():
     assert pick_leader(rows, "b")[0][0] == "b"                 # égalité : le détenteur garde la carte
     assert pick_leader(rows, "c") == (("a", "Alice", 10), ("b", "Bob", 10))    # dépassé : elle part au premier
     assert pick_leader([("a", "Alice", 0)], None) == (None, None)
+
+
+def test_fullart_rarity_and_cards():
+    assert [T.fullart_rarity(r) for r in ("base", "rare", "epique", "legendaire", "mythique")] == ["epique", "epique", "legendaire", "mythique", "mythique"]
+    cards = [{"type": "emote", "ref": "e", "rarity": "commune", "attack": 300, "defense": 300},
+             {"type": "categorie", "ref": "c1", "rarity": "commune", "attack": 300, "defense": 300},
+             {"type": "categorie", "ref": "c2", "rarity": "rare", "attack": 400, "defense": 400},
+             {"type": "clip", "ref": "x", "rarity": "legendaire", "attack": 800, "defense": 800}]
+    fa = T.fullart_cards(cards)
+    assert [(c["ref"], c["variant"], c["rarity"]) for c in fa] == [("fa-e", "fullart", "epique"), ("fa-c2", "fullart", "epique")]
+
+
+def test_completed_series():
+    assert B.completed_series({"clip": 3, "emote": 2}, {"clip": [1, 2, 3], "emote": [9]}) == {"clip"}
+    assert B.completed_series({"clip": 0}, {}) == set()
