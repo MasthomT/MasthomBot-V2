@@ -692,6 +692,14 @@ async def _retype_people(db, cards: list):
             "UPDATE tcg_cards SET type = $1 WHERE ref = $2 AND type IN ('viewer', 'moderateur') AND type <> $1 "
             "AND NOT EXISTS (SELECT 1 FROM tcg_copies x WHERE x.card_id = tcg_cards.id) "
             "AND NOT EXISTS (SELECT 1 FROM tcg_cards o WHERE o.type = $1 AND o.ref = $2)", (c["type"], c["ref"]))
+    # un modo redevenu simple viewer : sa carte ne reste pas Légendaire
+    for t, cap in RARITY_CAP.items():
+        above = RARITY_KEYS[RARITY_KEYS.index(cap) + 1:]
+        cur = await db.execute("SELECT id, rarity FROM tcg_cards WHERE type = $1 AND rarity = ANY($2::text[])", (t, above))
+        for r in await cur.fetchall():
+            d = BONUS[cap] - BONUS[r["rarity"]]
+            await db.execute("UPDATE tcg_cards SET rarity = $1, attack = GREATEST(0, attack + $2), defense = GREATEST(0, defense + $2) WHERE id = $3",
+                             (cap, d, r["id"]))
 
 
 async def _prune_viewers(db, keep: set) -> int:
@@ -1288,6 +1296,13 @@ async def tcg_sync_routine():
 # déjà distribués tiennent dans le tirage de sa nouvelle rareté. La version Full Art suit sa carte normale (un cran au-dessus).
 QUOTA_DEFAULT = {"mythique": 5.0, "legendaire": 10.0, "epique": 13.0}
 QUOTA_STEPS = ("mythique", "legendaire", "epique")
+# rareté maximale par type : Légendaire et au-dessus, c'est réservé aux Modérateurs parmi les cartes de personnes
+RARITY_CAP = {"viewer": "epique"}
+
+
+def capped(type_: str, rarity: str) -> str:
+    cap = RARITY_CAP.get(type_)
+    return cap if cap and RARITY_KEYS.index(rarity) > RARITY_KEYS.index(cap) else rarity
 
 
 def _type_rank(cards: list) -> dict:
@@ -1315,7 +1330,7 @@ def plan_rebalance(cards: list, quota: dict | None = None) -> dict:
     moves = {}
 
     def can(c, new):
-        return not c.get("locked") and (c.get("max_serial") or 0) <= COPIES[new]
+        return not c.get("locked") and (c.get("max_serial") or 0) <= COPIES[new] and capped(c["type"], new) == new
 
     def count(r):
         return sum(1 for v in cur.values() if v == r)

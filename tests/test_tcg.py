@@ -360,3 +360,10 @@ def test_carte_supprimee_ne_revient_pas():
     assert asyncio.run(T._upsert(db, {**card, "type": "moderateur", "ref": "7"})) == "banned"   # viewer devenu modo
     db = FakeDB(set())
     assert asyncio.run(T._upsert(db, card)) == "new" and db.inserted == ["42"]
+
+
+def test_quotas_ne_montent_jamais_un_viewer_en_legendaire():
+    cards = [{"id": i, "type": "viewer", "ref": str(i), "variant": "", "rarity": "epique", "locked": False, "score": i, "pw": 0, "max_serial": 0}
+             for i in range(20)]
+    assert T.plan_rebalance(cards, {"mythique": 0, "legendaire": 50, "epique": 0}) == {}
+    assert T.capped("viewer", "mythique") == "epique" and T.capped("moderateur", "legendaire") == "legendaire"
