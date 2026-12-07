@@ -212,10 +212,10 @@ def test_collection_score_and_citation():
     assert T.parse_citation("juste une phrase") == ("juste une phrase", "")
 
 
-def test_trade_sides():
+def test_trade_side():
     import pytest
-    from app.services.tcg_trades import check_sides
-    assert check_sides([3, 3, 4], ["5"]) == ([3, 4], [5])
-    for give, want in (([], [1]), ([1], []), ([1, 2, 3, 4, 5, 6], [7]), ([1], [1])):
+    from app.services.tcg_trades import check_side
+    assert check_side([3, 3, "4"]) == [3, 4]
+    for bad in ([], [1, 2, 3, 4, 5, 6]):
         with pytest.raises(ValueError):
-            check_sides(give, want)
+            check_side(bad)

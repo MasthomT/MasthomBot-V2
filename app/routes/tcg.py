@@ -210,7 +210,10 @@ from app.services import tcg_trades as X  # noqa: E402
 class TradePayload(BaseModel):
     to: str
     give: list[int]
-    want: list[int]
+
+
+class TradeAnswer(BaseModel):
+    cards: list[int]
 
 
 def _trade_out(t: dict) -> dict:
@@ -224,19 +227,18 @@ async def api_trades(identity: ViewerIdentity = Depends(require_viewer)):
     return {k: [_trade_out(t) for t in v] for k, v in res.items()}
 
 
-@public_router.get("/api/tcg/trades/collection")
-async def api_trade_collection(name: str, identity: ViewerIdentity = Depends(require_viewer)):
-    try:
-        res = await X.collection_of(name)
-    except ValueError as e:
-        _err(e)
-    return {"viewer": res["viewer"], "copies": [_public(c, ("copy_id", "serial", "owner", "foil")) for c in res["copies"]]}
-
-
 @public_router.post("/api/tcg/trades")
 async def api_trade_new(p: TradePayload, identity: ViewerIdentity = Depends(require_viewer)):
     try:
-        return await X.propose(identity.user_id, p.to, p.give, p.want)
+        return await X.propose(identity.user_id, p.to, p.give)
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.post("/api/tcg/trades/{trade_id}/respond")
+async def api_trade_respond(trade_id: int, p: TradeAnswer, identity: ViewerIdentity = Depends(require_viewer)):
+    try:
+        return await X.respond(trade_id, identity.user_id, p.cards)
     except ValueError as e:
         _err(e)
 

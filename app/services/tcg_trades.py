@@ -1,9 +1,11 @@
 """TCG Fel-X — échanges de cartes entre viewers (sur fel-x.icu).
 
-A propose 1 à 5 de ses exemplaires contre 1 à 5 exemplaires de B. B accepte ou refuse, A peut annuler.
-Pendant qu'une proposition est en attente, les exemplaires concernés ne se recyclent pas et ne fusionnent pas.
-À l'acceptation, tout est revérifié (chacun possède encore ses cartes) puis les exemplaires changent de main
-d'un seul coup ; les autres propositions qui portaient sur ces exemplaires sont alors annulées.
+Personne ne voit la collection de l'autre :
+  1. A propose 1 à 5 de SES cartes à B                                  (status « pending »)
+  2. B répond en proposant 1 à 5 de SES cartes à lui, ou décline        (status « answered » / « refused »)
+  3. A valide l'échange ou refuse                                        (status « accepted » / « refused »)
+Tant que l'échange est ouvert, les exemplaires engagés ne se recyclent pas et ne fusionnent pas. À la validation,
+tout est revérifié puis les exemplaires changent de main d'un coup ; les autres échanges qui les visaient tombent.
 """
 import asyncio
 import logging
@@ -37,32 +39,33 @@ async def ensure_tables():
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
                 resolved_at TIMESTAMPTZ
             )""")
+        await db.execute("ALTER TABLE tcg_trades ALTER COLUMN want SET DEFAULT '{}'")
         await db.execute("CREATE INDEX IF NOT EXISTS tcg_trades_to ON tcg_trades (to_id, status)")
         await db.execute("CREATE INDEX IF NOT EXISTS tcg_trades_from ON tcg_trades (from_id, status)")
     _ready = True
 
 
-def check_sides(give: list, want: list) -> tuple:
-    """Nettoie et vérifie les deux listes d'exemplaires. Renvoie (give, want) ou lève ValueError."""
-    give = list(dict.fromkeys(int(x) for x in give or []))
-    want = list(dict.fromkeys(int(x) for x in want or []))
-    if not give or not want:
-        raise ValueError("Choisis au moins une carte de chaque côté.")
-    if len(give) > MAX_SIDE or len(want) > MAX_SIDE:
-        raise ValueError(f"{MAX_SIDE} cartes au maximum de chaque côté.")
-    if set(give) & set(want):
-        raise ValueError("Échange impossible.")
-    return give, want
+OPEN = ("pending", "answered")
+
+
+def check_side(cards: list) -> list:
+    """Nettoie et vérifie une liste d'exemplaires (1 à MAX_SIDE)."""
+    cards = list(dict.fromkeys(int(x) for x in cards or []))
+    if not cards:
+        raise ValueError("Choisis au moins une carte.")
+    if len(cards) > MAX_SIDE:
+        raise ValueError(f"{MAX_SIDE} cartes au maximum.")
+    return cards
 
 
 async def locked_copies(db) -> set:
     """Exemplaires engagés dans une proposition en attente."""
-    rows = await (await db.execute("SELECT give, want FROM tcg_trades WHERE status = 'pending'")).fetchall()
+    rows = await (await db.execute("SELECT give, want FROM tcg_trades WHERE status IN ('pending', 'answered')")).fetchall()
     return {c for r in rows for c in (list(r["give"]) + list(r["want"]))}
 
 
 async def is_locked(db, copy_ids: list) -> bool:
-    row = await (await db.execute("SELECT 1 FROM tcg_trades WHERE status = 'pending' AND (give && $1::int[] OR want && $1::int[]) LIMIT 1",
+    row = await (await db.execute("SELECT 1 FROM tcg_trades WHERE status IN ('pending', 'answered') AND (give && $1::int[] OR want && $1::int[]) LIMIT 1",
                                   (list(copy_ids),))).fetchone()
     return bool(row)
 
@@ -74,7 +77,7 @@ async def _owned(db, owner_id: str, copy_ids: list) -> dict:
 
 
 async def _expire(db):
-    await db.execute(f"UPDATE tcg_trades SET status = 'expired', resolved_at = now() WHERE status = 'pending' "
+    await db.execute(f"UPDATE tcg_trades SET status = 'expired', resolved_at = now() WHERE status IN ('pending', 'answered') "
                      f"AND created_at < now() - interval '{EXPIRE_HOURS} hours'")
 
 
@@ -91,9 +94,10 @@ async def find_viewer(name: str) -> dict:
     return {"id": row["owner_id"], "name": row["name"]}
 
 
-async def propose(from_id: str, to_name: str, give: list, want: list) -> dict:
+async def propose(from_id: str, to_name: str, give: list) -> dict:
+    """Étape 1 : A propose ses cartes à B."""
     await ensure_tables()
-    give, want = check_sides(give, want)
+    give = check_side(give)
     target = await find_viewer(to_name)
     if target["id"] == str(from_id):
         raise ValueError("Tu ne peux pas échanger avec toi-même.")
@@ -103,53 +107,74 @@ async def propose(from_id: str, to_name: str, give: list, want: list) -> dict:
     async with _lock:
         async with get_db_connection() as db:
             await _expire(db)
-            n = (await (await db.execute("SELECT count(*) AS n FROM tcg_trades WHERE from_id = $1 AND status = 'pending'", (str(from_id),))).fetchone())["n"]
+            n = (await (await db.execute("SELECT count(*) AS n FROM tcg_trades WHERE from_id = $1 AND status IN ('pending', 'answered')",
+                                         (str(from_id),))).fetchone())["n"]
             if n >= MAX_PENDING:
-                raise ValueError(f"Tu as déjà {MAX_PENDING} propositions en attente : attends une réponse ou annule-en une.")
+                raise ValueError(f"Tu as déjà {MAX_PENDING} échanges en cours : attends une réponse ou annule-en un.")
             mine = await _owned(db, from_id, give)
-            theirs = await _owned(db, target["id"], want)
             if len(mine) != len(give):
                 raise ValueError("Une des cartes proposées n'est plus dans ta collection.")
-            if len(theirs) != len(want):
-                raise ValueError(f"Une des cartes demandées n'est plus chez {target['name']}.")
-            if await is_locked(db, give + want):
-                raise ValueError("Une de ces cartes est déjà dans un autre échange en attente.")
+            if await is_locked(db, give):
+                raise ValueError("Une de ces cartes est déjà dans un autre échange.")
             from_name = next(iter(mine.values()))
-            row = await (await db.execute("INSERT INTO tcg_trades (from_id, from_name, to_id, to_name, give, want) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-                                          (str(from_id), from_name, target["id"], target["name"], give, want))).fetchone()
-    logger.info(f"🔁 [TCG] {from_name} propose un échange à {target['name']} ({len(give)} contre {len(want)}).")
+            row = await (await db.execute("INSERT INTO tcg_trades (from_id, from_name, to_id, to_name, give, want) VALUES ($1, $2, $3, $4, $5, '{}') RETURNING id",
+                                          (str(from_id), from_name, target["id"], target["name"], give))).fetchone()
+    logger.info(f"🔁 [TCG] {from_name} propose {len(give)} carte(s) à {target['name']}.")
     asyncio.create_task(_notify(f"🔁 @{target['name']}, {from_name} te propose un échange de cartes ! Réponds sur fel-x.icu/cartes (onglet Échanges)."))
     return {"id": row["id"], "to": target["name"]}
 
 
-async def _resolve(trade_id: int, user_id: str, role: str, status: str) -> dict:
+async def respond(trade_id: int, user_id: str, want: list) -> dict:
+    """Étape 2 : B propose ses cartes en retour."""
+    await ensure_tables()
+    want = check_side(want)
+    from app.services.tcg_boosters import _lock
+    async with _lock:
+        async with get_db_connection() as db:
+            await _expire(db)
+            t = await (await db.execute("SELECT * FROM tcg_trades WHERE id = $1 AND to_id = $2 AND status = 'pending'", (int(trade_id), str(user_id)))).fetchone()
+            if not t:
+                raise ValueError("Cet échange n'attend plus ta réponse.")
+            if len(await _owned(db, user_id, want)) != len(want):
+                raise ValueError("Une des cartes proposées n'est plus dans ta collection.")
+            if await is_locked(db, want):
+                raise ValueError("Une de ces cartes est déjà dans un autre échange.")
+            await db.execute("UPDATE tcg_trades SET want = $1, status = 'answered' WHERE id = $2", (want, t["id"]))
+    asyncio.create_task(_notify(f"🔁 @{t['from_name']}, {t['to_name']} a répondu à ta proposition d'échange : valide-la ou refuse sur fel-x.icu/cartes."))
+    return {"id": t["id"], "from": t["from_name"]}
+
+
+async def _resolve(trade_id: int, user_id: str, where: str, status: str) -> dict:
     await ensure_tables()
     async with get_db_connection() as db:
-        row = await (await db.execute(f"UPDATE tcg_trades SET status = $1, resolved_at = now() WHERE id = $2 AND {role} = $3 AND status = 'pending' "
+        row = await (await db.execute(f"UPDATE tcg_trades SET status = $1, resolved_at = now() WHERE id = $2 AND ({where}) "
                                       "RETURNING from_name, to_name", (status, int(trade_id), str(user_id)))).fetchone()
     if not row:
-        raise ValueError("Cet échange n'est plus en attente.")
+        raise ValueError("Cet échange n'est plus en cours.")
     return dict(row)
 
 
 async def refuse(trade_id: int, user_id: str) -> dict:
-    return await _resolve(trade_id, user_id, "to_id", "refused")
+    """B décline la proposition, ou A refuse la contre-proposition de B."""
+    return await _resolve(trade_id, user_id, "(to_id = $3 AND status = 'pending') OR (from_id = $3 AND status = 'answered')", "refused")
 
 
 async def cancel(trade_id: int, user_id: str) -> dict:
-    return await _resolve(trade_id, user_id, "from_id", "cancelled")
+    """A retire sa proposition, ou B retire sa réponse avant que A ne valide."""
+    return await _resolve(trade_id, user_id, "(from_id = $3 AND status = 'pending') OR (to_id = $3 AND status = 'answered')", "cancelled")
 
 
 async def accept(trade_id: int, user_id: str) -> dict:
+    """Étape 3 : A valide l'échange (B a déjà donné son accord en répondant)."""
     await ensure_tables()
     from app.services.tcg_boosters import _lock, check_series
     async with _lock:
         async with get_db_connection() as db:
             await _expire(db)
-            t = await (await db.execute("SELECT * FROM tcg_trades WHERE id = $1 AND to_id = $2 AND status = 'pending'",
+            t = await (await db.execute("SELECT * FROM tcg_trades WHERE id = $1 AND from_id = $2 AND status = 'answered'",
                                         (int(trade_id), str(user_id)))).fetchone()
             if not t:
-                raise ValueError("Cet échange n'est plus en attente.")
+                raise ValueError("Cet échange n'attend plus ta validation.")
             give, want = list(t["give"]), list(t["want"])
             if len(await _owned(db, t["from_id"], give)) != len(give) or len(await _owned(db, t["to_id"], want)) != len(want):
                 await db.execute("UPDATE tcg_trades SET status = 'failed', note = 'cartes plus disponibles', resolved_at = now() WHERE id = $1", (t["id"],))
@@ -159,10 +184,9 @@ async def accept(trade_id: int, user_id: str) -> dict:
             await db.execute("UPDATE tcg_copies SET owner_id = $1, owner_name = $2, source = 'échange', obtained_at = now() WHERE id = ANY($3::int[])",
                              (t["from_id"], t["from_name"], want))
             await db.execute("UPDATE tcg_trades SET status = 'accepted', resolved_at = now() WHERE id = $1", (t["id"],))
-            # les autres propositions qui portaient sur ces exemplaires tombent
             await db.execute("UPDATE tcg_trades SET status = 'expired', note = 'cartes échangées ailleurs', resolved_at = now() "
-                             "WHERE status = 'pending' AND id <> $1 AND (give && $2::int[] OR want && $2::int[])", (t["id"], give + want))
-    logger.info(f"🔁 [TCG] Échange {t['id']} accepté : {t['from_name']} ⇄ {t['to_name']}.")
+                             "WHERE status IN ('pending', 'answered') AND id <> $1 AND (give && $2::int[] OR want && $2::int[])", (t["id"], give + want))
+    logger.info(f"🔁 [TCG] Échange {t['id']} conclu : {t['from_name']} ⇄ {t['to_name']}.")
     for uid in (t["from_id"], t["to_id"]):
         asyncio.create_task(check_series(uid))
     asyncio.create_task(_notify(f"🤝 Échange conclu entre @{t['from_name']} et @{t['to_name']} : {len(give)} carte{'s' if len(give) > 1 else ''} "
@@ -187,7 +211,7 @@ async def list_for(user_id: str) -> dict:
     async with get_db_connection() as db:
         await _expire(db)
         rows = [dict(r) for r in await (await db.execute(
-            "SELECT * FROM tcg_trades WHERE (from_id = $1 OR to_id = $1) AND (status = 'pending' OR resolved_at > now() - interval '30 days') "
+            "SELECT * FROM tcg_trades WHERE (from_id = $1 OR to_id = $1) AND (status IN ('pending', 'answered') OR resolved_at > now() - interval '30 days') "
             "ORDER BY created_at DESC LIMIT 40", (str(user_id),))).fetchall()]
     ids = list({c for r in rows for c in list(r["give"]) + list(r["want"])})
     cards = {c["copy_id"]: c for c in await copies_by_id(ids)}
@@ -196,23 +220,15 @@ async def list_for(user_id: str) -> dict:
         item = {"id": r["id"], "from": r["from_name"], "to": r["to_name"], "status": r["status"], "note": r["note"],
                 "created_at": r["created_at"].isoformat(), "give": [cards[c] for c in r["give"] if c in cards],
                 "want": [cards[c] for c in r["want"] if c in cards], "mine": r["from_id"] == str(user_id)}
-        if r["status"] != "pending":
+        me_from = r["from_id"] == str(user_id)
+        if r["status"] not in OPEN:
             out["history"].append(item)
-        elif r["to_id"] == str(user_id):
-            out["incoming"].append(item)
+        elif (r["status"] == "pending" and not me_from) or (r["status"] == "answered" and me_from):
+            out["incoming"].append(item)          # c'est à moi d'agir
         else:
-            out["outgoing"].append(item)
+            out["outgoing"].append(item)          # j'attends l'autre
     out["history"] = out["history"][:20]
     return out
-
-
-async def collection_of(name: str) -> dict:
-    """La collection d'un autre viewer, pour choisir ce qu'on lui demande (exemplaires libres : pas déjà en échange)."""
-    v = await find_viewer(name)
-    async with get_db_connection() as db:
-        locked = await locked_copies(db)
-    copies = [c for c in await T.list_copies(owner_id=v["id"]) if c.get("status") == "published" and c.get("revealed") is not False]
-    return {"viewer": v["name"], "copies": [c for c in copies if c["copy_id"] not in locked]}
 
 
 async def all_trades(limit: int = 100) -> list:
@@ -225,5 +241,5 @@ async def all_trades(limit: int = 100) -> list:
 
 async def admin_cancel(trade_id: int):
     async with get_db_connection() as db:
-        await db.execute("UPDATE tcg_trades SET status = 'cancelled', note = 'annulé par le streamer', resolved_at = now() WHERE id = $1 AND status = 'pending'",
+        await db.execute("UPDATE tcg_trades SET status = 'cancelled', note = 'annulé par le streamer', resolved_at = now() WHERE id = $1 AND status IN ('pending', 'answered')",
                          (int(trade_id),))
