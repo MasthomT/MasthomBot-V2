@@ -643,9 +643,11 @@ function renderCommands() {
     const CUSTOM_ROLE = { viewer: ['Tous', 'slate-400'], sub: ['Abonnés', 'emerald-400'], vip: ['VIP', 'amber-400'], mod: ['Modérateurs', 'blue-400'], admin: ['Broadcaster', 'rose-400'] };
     list.innerHTML = filtered.map(c => {
         let previewText = c.response || '';
+        let soundFile = c.type === 'sound' ? (c.response || '').trim() : '';
         if (c.type === 'multi' || previewText.startsWith('{')) {
             try {
                 let p = JSON.parse(previewText);
+                if (p.sound) soundFile = p.sound;
                 let parts = [];
                 if(p.text) parts.push('💬 ' + p.text);
                 if(p.image) parts.push('🖼️ ' + p.image);
@@ -669,6 +671,7 @@ function renderCommands() {
                 </div>
                 <div class="flex items-center gap-3 flex-shrink-0">
                     ${c.vip_owner_twitch_id ? `<i class="fas fa-crown text-amber-400 text-[10px]" title="Son VIP de ${esc(c.vip_owner_username || c.vip_owner_twitch_id)}"></i>` : ''}
+                    ${soundFile ? `<a href="/static/commands/sounds/${encodeURIComponent(soundFile)}" download="${esc(c.name + '.' + (soundFile.split('.').pop() || 'mp3').toLowerCase())}" onclick="event.stopPropagation()" title="Télécharger le son (${esc(soundFile)})" class="text-xs text-sky-400/80 hover:text-sky-300"><i class="fas fa-download"></i></a>` : ''}
                     <i class="fas fa-${ICONS[c.type]||'terminal'} text-slate-500 text-[10px]" title="${c.type}"></i>
                     <span class="text-[10px] font-bold text-${roleColor}">${roleLabel}</span>
                     <button onclick="event.stopPropagation(); toggleCmd('${c.name}')" title="${c.is_active ? 'Désactiver' : 'Activer'}" class="text-xs ${c.is_active ? 'text-emerald-400 hover:text-emerald-300' : 'text-slate-500 hover:text-slate-300'}"><i class="fas fa-power-off"></i></button>
@@ -1081,7 +1084,10 @@ async function loadVipRequests() {
                         <span class="font-black text-white text-lg">${r.username}</span>
                         <span class="text-slate-500 text-sm ml-2">soumis le ${new Date(r.submitted_at).toLocaleString('fr-FR')}</span>
                     </div>
-                    <audio controls src="/api/admin/vip-sounds/${r.id}/audio" style="height:32px;"></audio>
+                    <div class="flex items-center gap-2">
+                        <audio controls src="/api/admin/vip-sounds/${r.id}/audio" style="height:32px;"></audio>
+                        <a href="/api/admin/vip-sounds/${r.id}/audio?download=1" title="Télécharger le son" class="px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-bold"><i class="fas fa-download mr-1"></i>Télécharger</a>
+                    </div>
                 </div>
                 <textarea id="vip-msg-${r.id}" placeholder="Message chat à afficher avec le son (optionnel)…"
                     class="input-dark rounded-xl w-full p-3 text-sm mb-3" rows="2"></textarea>

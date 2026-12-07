@@ -576,15 +576,17 @@ async def api_list_vip_sounds():
 
 
 @router.get("/api/admin/vip-sounds/{request_id}/audio")
-async def api_vip_sound_audio(request_id: int):
+async def api_vip_sound_audio(request_id: int, download: int = 0):
     async with get_db_connection() as conn:
-        c = await conn.execute("SELECT filename FROM vip_sound_requests WHERE id = $1", (request_id,))
+        c = await conn.execute("SELECT filename, username FROM vip_sound_requests WHERE id = $1", (request_id,))
         row = await c.fetchone()
     if not row:
         return JSONResponse(status_code=404, content={"error": "Introuvable"})
     path = os.path.join(SOUNDS_DIR, row["filename"])
     if not os.path.exists(path):
         return JSONResponse(status_code=404, content={"error": "Fichier manquant"})
+    if download:          # bouton « Télécharger » : fichier enregistré sous le pseudo du VIP
+        return FileResponse(path, filename=f"son_vip_{row['username'] or request_id}{os.path.splitext(row['filename'])[1]}")
     return FileResponse(path)
 
 
