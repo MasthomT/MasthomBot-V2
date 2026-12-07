@@ -157,6 +157,7 @@
     const fa = card.variant === 'fullart';
     el.className = 'tcg r-' + r + ' t-' + (TYPES[card.type] ? card.type : 'moment') + (opts.locked ? ' locked' : '') + (card.foil ? ' foil' : '') + (fa ? ' fullart' : '');
     if (opts.width) el.style.setProperty('--w', opts.width + 'px');
+    if ((opts.width || 270) >= 260) el.classList.add('big');      // carte en grand : le cadre des Mythiques / 1 of 1 tourne (fixe dans les grilles)
     const max = card.copies || 0;
     const ser = card.serial ? (max === 1 ? '1 / 1' : '#' + card.serial + ' / ' + max) : (max === 1 ? 'Unique' : max + ' ex.');
     // numéros spéciaux : le tout premier et le tout dernier exemplaire d'une carte

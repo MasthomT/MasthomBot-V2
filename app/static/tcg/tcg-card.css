@@ -182,7 +182,8 @@
   background-size: 19px 19px, 11px 11px; background-position: 0 0, 5px 7px;
   -webkit-mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 65%); mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 65%); }
 .tcg.r-mythique { --c: #ff5a4e; --c2: #7a0f1c; --glow: #ff3c2e90; }
-.tcg.r-mythique .tcg-face { background: linear-gradient(var(--tcg-ang), #ffb36b, #ff3c2e 25%, #5a0814 50%, #ff3c2e 75%, #ffb36b); animation: tcg-spin 9s linear infinite; }
+.tcg.r-mythique .tcg-face { --tcg-ang: 35deg; background: conic-gradient(from var(--tcg-ang), #ffb36b, #ff3c2e 25%, #5a0814 50%, #ff3c2e 75%, #ffb36b); }
+.tcg.big.r-mythique .tcg-face { animation: tcg-spin 18s linear infinite; }     /* le reflet fait le tour du cadre, seulement en grand */
 .tcg.r-mythique .tcg-in { background: radial-gradient(120% 60% at 50% 0%, #4a0e14 0%, #0f0a0c 65%); }
 .tcg.r-mythique .tcg-holo { opacity: calc(.15 + var(--o) * .4);
   background: linear-gradient(120deg, transparent 28%, #ffd0a055 40%, #ff7a5e88 47%, #fff8 51%, #ffaa5c66 56%, transparent 70%);
@@ -194,7 +195,8 @@
 @keyframes tcg-spin { to { --tcg-ang: 360deg; } }
 @keyframes tcg-twinkle { from { filter: brightness(.7); } to { filter: brightness(1.6); } }
 .tcg.r-unique { --c: #ff8ad8; --c2: #6b1f8a; --glow: #ff6ad890; }
-.tcg.r-unique .tcg-face { background: conic-gradient(from var(--tcg-ang), #ff3cac, #ffd23c, #3cffa1, #3cc9ff, #a43cff, #ff3cac); animation: tcg-spin 6s linear infinite; }
+.tcg.r-unique .tcg-face { --tcg-ang: 0deg; background: conic-gradient(from var(--tcg-ang), #ff3cac, #ffd23c, #3cffa1, #3cc9ff, #a43cff, #ff3cac); }
+.tcg.big.r-unique .tcg-face { animation: tcg-spin 16s linear infinite; }
 .tcg.r-unique .tcg-in { background: radial-gradient(120% 60% at 50% 0%, #3a1758 0%, #0d0a18 65%); }
 .tcg.r-unique .tcg-holo { opacity: calc(.35 + var(--o) * .45); filter: saturate(1.4);
   background: conic-gradient(from 90deg at var(--mx) var(--my), #ff3cac66, #ffd23c66, #3cffa166, #3cc9ff66, #a43cff66, #ff3cac66); }
@@ -245,6 +247,7 @@
 .tcg.locked .tcg-glitter { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .tcg-glitter::before, .tcg-glitter::after { animation: none; opacity: .3; }
+  .tcg.big.r-mythique .tcg-face, .tcg.big.r-unique .tcg-face { animation: none; }
   .tcg-glitter i { animation: none; opacity: .8; transform: translate(-50%, -50%) scale(.6) rotate(20deg); } }
 
 /* exemplaire pas encore possédé (collection) */
