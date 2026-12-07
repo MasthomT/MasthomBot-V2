@@ -471,7 +471,7 @@ async def leaderboard() -> list:
         cur = await db.execute(
             "SELECT k.owner_id, max(k.owner_name) AS name, array_agg(DISTINCT c.id::text || ':' || c.rarity) AS cards, "
             "count(*) FILTER (WHERE k.foil) AS foils FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
-            "WHERE k.revealed IS NOT FALSE AND k.owner_id <> $1 GROUP BY k.owner_id", (str(settings.TWITCH_BROADCASTER_ID),))
+            "WHERE k.revealed IS NOT FALSE GROUP BY k.owner_id", ())      # tout le monde, le streamer compris
         rows = [dict(r) for r in await cur.fetchall()]
         series = {r["owner_id"]: r["n"] for r in await (await db.execute(
             "SELECT owner_id, count(*) AS n FROM tcg_series_done GROUP BY 1")).fetchall()}
