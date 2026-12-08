@@ -203,6 +203,30 @@ async def admin_upload(file: UploadFile = File(...)):
 from app.services import tcg_boosters as B  # noqa: E402
 
 
+@public_router.get("/api/tcg/lineage/{copy_id}")
+async def tcg_lineage(copy_id: int):
+    """Dos des 1 of 1 : la lignée des propriétaires d'un exemplaire (premier propriétaire puis chaque échange accepté)."""
+    from app.core.database import get_db_connection
+    async with get_db_connection() as db:
+        k = await (await db.execute("SELECT k.id, k.owner_name, k.obtained_at, c.rarity, c.published_at FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
+                                    "WHERE k.id = $1", (copy_id,))).fetchone()
+        if not k or k["rarity"] != "unique":
+            raise HTTPException(status_code=404, detail="Exemplaire introuvable.")
+        trades = await (await db.execute("SELECT from_name, to_name, $1 = ANY(give) AS gave, resolved_at FROM tcg_trades "
+                                         "WHERE status = 'accepted' AND ($1 = ANY(give) OR $1 = ANY(want)) ORDER BY resolved_at", (copy_id,))).fetchall()
+        born = await (await db.execute("SELECT opened_at FROM tcg_boosters WHERE opened_at IS NOT NULL AND cards::jsonb @> to_jsonb($1::int) "
+                                       "ORDER BY opened_at LIMIT 1", (copy_id,))).fetchone()
+    owners = []
+    if trades:
+        t = trades[0]
+        owners.append({"name": t["from_name"] if t["gave"] else t["to_name"], "since": born["opened_at"].isoformat() if born and born["opened_at"] else None})
+        for t in trades:
+            owners.append({"name": t["to_name"] if t["gave"] else t["from_name"], "since": t["resolved_at"].isoformat() if t["resolved_at"] else None})
+    if not owners or owners[-1]["name"] != k["owner_name"]:
+        owners.append({"name": k["owner_name"], "since": k["obtained_at"].isoformat() if k["obtained_at"] else None})
+    return {"owners": owners, "created": k["published_at"].isoformat() if k["published_at"] else None}
+
+
 @public_router.get("/api/tcg/me")
 async def api_me(identity: ViewerIdentity = Depends(require_viewer)):
     full = await B.get_config()

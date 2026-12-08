@@ -159,6 +159,68 @@
       : '<span class="tcg-plaque free"><b>Sans maître</b><i>attend son élu</i></span>';
   }
 
+  // ── dos des 1 of 1 : certificat d'authenticité (date de création, lignée des propriétaires) ──
+  const fdate = (v) => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear() : '—'; };
+  function lineage(owners) {
+    // un seul propriétaire à la fois : l'actuel sur la plaque gravée, les précédents en historique (du … au …)
+    if (!owners.length) return '<span class="cert-plate none"><small>Propriétaire</small><b>Sans maître</b><i>attend son élu</i></span>';
+    const cur = owners[owners.length - 1], past = owners.slice(0, -1).reverse();
+    let h = '<span class="cert-plate"><small>Propriétaire</small><b>' + esc(cur.name) + '</b><i>' + (cur.since ? 'depuis le ' + fdate(cur.since) : '&nbsp;') + '</i></span>';
+    if (past.length) h += '<div class="cert-past"><h5>Anciens propriétaires</h5>' + past.slice(0, 3).map((o, i) => '<div><b>' + esc(o.name) + '</b><em>'
+      + (o.since ? 'du ' + fdate(o.since) + ' ' : '') + 'au ' + fdate(owners[owners.length - 1 - i].since) + '</em></div>').join('')
+      + (past.length > 3 ? '<div><b>… et ' + (past.length - 3) + ' autre' + (past.length > 4 ? 's' : '') + '</b><em></em></div>' : '') + '</div>';
+    return h;
+  }
+  // rosace guillochée (façon billet de banque) derrière le médaillon
+  let ROSE = '';
+  for (let i = 0; i < 36; i++) ROSE += '<ellipse cx="315" cy="250" rx="205" ry="64" transform="rotate(' + (i * 5) + ' 315 250)"/>';
+  for (let i = 0; i < 24; i++) ROSE += '<ellipse cx="315" cy="250" rx="150" ry="38" transform="rotate(' + (i * 7.5 + 3) + ' 315 250)"/>';
+  function cert(card) {
+    defs();
+    const first = card.owner ? [{ name: card.owner, since: card.obtained_at }] : [];
+    const strip = 'FEL-X · 1 OF 1 · AUTHENTIQUE · '.repeat(9);
+    return '<div class="tcg-cert"><svg class="cert-bg" viewBox="0 0 630 880" preserveAspectRatio="none">'
+      + '<defs><path id="certRing" d="M315 250 m-90 0 a90 90 0 1 1 180 0 a90 90 0 1 1 -180 0"/>'
+      + '<linearGradient id="certStrip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b5424"/><stop offset=".25" stop-color="#f3dc9c"/><stop offset=".5" stop-color="#9fe8ff"/><stop offset=".65" stop-color="#f3dc9c"/><stop offset=".85" stop-color="#ffb3ec"/><stop offset="1" stop-color="#6b5424"/></linearGradient>'
+      + '<radialGradient id="certDisc" cx="38%" cy="30%" r="80%"><stop offset="0" stop-color="#fffaf0"/><stop offset=".2" stop-color="#f3dc9c"/><stop offset=".55" stop-color="#c9a24e"/><stop offset="1" stop-color="#6b4f18"/></radialGradient></defs>'
+      + '<rect width="630" height="880" rx="42" fill="url(#tcgGold)"/><rect x="13" y="13" width="604" height="854" rx="30" fill="#040405"/>'
+      + '<rect x="40" y="40" width="550" height="800" rx="16" fill="none" stroke="url(#tcgGold)" stroke-width="2.4"/>'
+      + '<rect x="49" y="49" width="532" height="782" rx="11" fill="none" stroke="#f2d27a" stroke-opacity=".3" stroke-width="1"/>'
+      + '<g class="cert-rose" fill="none" stroke="#e6c77d" stroke-opacity=".13" stroke-width="1">' + ROSE + '</g>'
+      + '<circle cx="315" cy="250" r="128" fill="url(#tcgGoldGlow)"/>'
+      + '<circle cx="315" cy="250" r="112" fill="url(#certDisc)" stroke="#5a4214" stroke-width="2"/>'
+      + '<circle cx="315" cy="250" r="104" fill="none" stroke="#fff4d6" stroke-opacity=".6" stroke-width="1.2"/>'
+      + '<text font-family="Cinzel, serif" font-size="13" font-weight="800" letter-spacing="3.4" fill="#3a2a0a"><textPath href="#certRing">✦ FEL-X ✦ CERTIFICAT D\'ORIGINE ✦ EXEMPLAIRE UNIQUE ✦ 1 OF 1</textPath></text>'
+      + '<circle cx="315" cy="250" r="74" fill="#050506" stroke="#3a2a0a" stroke-width="3"/><circle cx="315" cy="250" r="69" fill="none" stroke="#e6c77d" stroke-opacity=".7" stroke-width="1.4"/>'
+      + '<g transform="translate(315 258) scale(.6) translate(-250 -231)">' + felixFace('#f2d27a') + '</g>'
+      + '<path d="M150 486 H285 M345 486 H480" stroke="url(#tcgGold)" stroke-width="1.6"/><path d="M315 477 L324 486 L315 495 L306 486 Z" fill="url(#tcgGold)"/><circle cx="292" cy="486" r="2.5" fill="#e6c77d"/><circle cx="338" cy="486" r="2.5" fill="#e6c77d"/>'
+      + '<rect x="22" y="110" width="9" height="660" rx="3" fill="url(#certStrip)" opacity=".85"/>'
+      + '<text transform="translate(29 770) rotate(-90)" font-family="JetBrains Mono, monospace" font-size="6.2" letter-spacing="1" fill="#1a1408" opacity=".75">' + strip + '</text>'
+      + '</svg><div class="tcg-lux"></div>'
+      + '<div class="cert-in"><div class="cert-head">Certificat d\'authenticité</div>'
+      + '<div class="cert-title">' + esc(card.title) + '</div>'
+      + '<div class="cert-sub">' + esc(TYPES[card.type] || card.type || '') + ' · créée le ' + fdate(card.published_at || card.created_at) + '</div>'
+      + '<div class="cert-own cert-lin-body">' + lineage(first) + '</div>'
+      + '<div class="cert-sign"><b>Masthou</b><i>Signature du créateur</i></div>'
+      + '<div class="cert-foot">N° FX-' + String(card.id || 0).padStart(4, '0') + '-1/1</div></div>'
+      + '<button class="tcg-flipbtn" type="button" aria-label="Retourner la carte" title="Retourner la carte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7"/><path d="M20 4v4.7h-4.7"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.3"/><path d="M4 20v-4.7h4.7"/></svg></button></div>';
+  }
+  function flippable(el, card) {
+    let loaded = false;
+    el.querySelectorAll('.tcg-flipbtn').forEach(b => {
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      b.addEventListener('click', (e) => {
+        e.stopPropagation(); e.preventDefault();
+        el.classList.toggle('flipped');
+        if (loaded || !(card.copy_id > 0)) return;
+        loaded = true;       // la lignée complète (échanges compris) n'est demandée qu'au premier retournement
+        fetch(BASE + '/api/tcg/lineage/' + card.copy_id).then(r => r.ok ? r.json() : null).then(j => {
+          if (j && j.owners && j.owners.length) el.querySelector('.cert-lin-body').innerHTML = lineage(j.owners);
+        }).catch(() => {});
+      });
+    });
+  }
+
   // braises d'or qui montent du bas des 1 of 1 (animées seulement en grand)
   function embers() {
     let out = '<div class="tcg-embers">';
@@ -196,9 +258,10 @@
       + '<div class="tcg-stat def" style="color:#7ec8ff"><div><small>DÉFENSE</small><b style="color:#fff">' + (+card.defense || 0) + '</b></div>' + SHIELD + '</div>'
       + '</div>'
       + (r === 'unique' && card.signature ? '<div class="tcg-sig">' + esc(card.signature) + '</div>' : '')
-      + '</div>' + (r === 'unique' ? '<div class="tcg-lux"></div>' + embers() : '') + '</div><div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' + glitter(card) : '');
+      + '</div>' + (r === 'unique' ? '<div class="tcg-lux"></div>' + embers() + '<button class="tcg-flipbtn" type="button" aria-label="Retourner la carte" title="Retourner la carte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7"/><path d="M20 4v4.7h-4.7"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.3"/><path d="M4 20v-4.7h4.7"/></svg></button>' : '') + '</div>' + (r === 'unique' ? cert(card) : '') + '<div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' + glitter(card) : '');
     if (opts.tilt !== false) tilt(el);
     sound(el, card);
+    if (r === 'unique') flippable(el, card);
     return el;
   }
 
