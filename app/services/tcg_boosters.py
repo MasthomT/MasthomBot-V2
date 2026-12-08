@@ -112,6 +112,10 @@ async def ensure_tables():
                 cards TEXT NOT NULL DEFAULT '[]'
             )""")
         await db.execute("CREATE INDEX IF NOT EXISTS tcg_boosters_owner ON tcg_boosters (owner_id, opened_at)")
+        # God Pack offert par le streamer : caché dans un booster du viewer (il ne le sait qu'à l'ouverture)
+        await db.execute("ALTER TABLE tcg_boosters ADD COLUMN IF NOT EXISTS god_secret BOOLEAN NOT NULL DEFAULT FALSE")
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_god_promises (owner_id TEXT PRIMARY KEY, owner_name TEXT NOT NULL DEFAULT '', "
+                         "created_at TIMESTAMPTZ NOT NULL DEFAULT now())")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_config (id INTEGER PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}')")
         await db.execute("INSERT INTO tcg_config (id, data) VALUES (1, '{}') ON CONFLICT (id) DO NOTHING")
         # qui a vraiment parlé (message qui n'est pas une commande) pendant chaque live : giveaway et cadeau à tous
@@ -431,6 +435,9 @@ async def grant_booster(owner_id: str, owner_name: str, kind: str, source: str, 
                                           (str(owner_id), owner_name, kind, source[:40]))).fetchone()
             if row:
                 _just_won[str(owner_id)] = (time.time(), row["id"])
+                if kind != "god" and await (await db.execute("DELETE FROM tcg_god_promises WHERE owner_id = $1 RETURNING owner_id", (str(owner_id),))).fetchone():
+                    await db.execute("UPDATE tcg_boosters SET god_secret = TRUE WHERE id = $1", (row["id"],))
+                    logger.info(f"🌈 [TCG] God Pack promis caché dans le nouveau booster n°{row['id']} de {owner_name}.")
     logger.info(f"🎁 [TCG] {owner_name} gagne {count} × {KINDS[kind]['name']} ({source}).")
     return count
 
@@ -468,16 +475,21 @@ async def open_booster(owner_id: str, booster_id: int | None = None) -> dict:
         cur = await db.execute("UPDATE tcg_boosters SET opened_at = now() WHERE id = $1 AND opened_at IS NULL RETURNING id", (b["id"],))
         if not await cur.fetchone():
             raise ValueError("Ce booster est déjà ouvert.")
-    ids = await draw_cards(str(owner_id), b["owner_name"], booster_slots(b["kind"]), f"booster {b['kind']}", revealed=True)
+    secret = bool(b.get("god_secret")) and b["kind"] != "god"
+    kind = "god" if secret else b["kind"]
+    ids = await draw_cards(str(owner_id), b["owner_name"], booster_slots(kind), f"booster {kind}", revealed=True)
     if not ids:
         async with get_db_connection() as db:       # rien à tirer (aucune carte publiée) : le booster reste fermé
             await db.execute("UPDATE tcg_boosters SET opened_at = NULL WHERE id = $1", (b["id"],))
         raise ValueError("Aucune carte disponible pour le moment.")
     async with get_db_connection() as db:
-        await db.execute("UPDATE tcg_boosters SET cards = $1 WHERE id = $2", (json.dumps(ids), b["id"]))
+        await db.execute("UPDATE tcg_boosters SET cards = $1, kind = $2, god_secret = FALSE WHERE id = $3", (json.dumps(ids), kind, b["id"]))
     asyncio.create_task(check_series(str(owner_id)))
-    return {"booster": {"id": b["id"], "kind": b["kind"], "name": KINDS[b["kind"]]["name"]}, "owner": b["owner_name"],
-            "cards": await copies_by_id(ids)}
+    res = {"booster": {"id": b["id"], "kind": kind, "name": KINDS[kind]["name"]}, "owner": b["owner_name"], "cards": await copies_by_id(ids)}
+    if secret:
+        res["secret_from"] = b["kind"]      # c'était un booster normal… qui cachait un God Pack
+        logger.info(f"🌈 [TCG] {b['owner_name']} ouvre son booster n°{b['id']} : God Pack caché !")
+    return res
 
 
 async def hidden_cards(owner_id: str) -> list:
@@ -850,6 +862,44 @@ async def on_trophy(user_id: str, user_name: str, tier: str, label: str) -> str:
     except Exception as e:
         logger.error(f"❌ [TCG] Booster de trophée non donné à {user_name} : {e}")
         return ""
+
+
+async def give_god_pack(owner_id: str, owner_name: str) -> dict:
+    """Le streamer offre un God Pack… sans le donner directement : un booster pas encore ouvert du viewer devient un
+    God Pack caché ; s'il n'en a aucun, c'est le PROCHAIN booster qu'il gagnera. Il ne le découvre qu'en l'ouvrant."""
+    await ensure_tables()
+    owner_id = str(owner_id)
+    async with get_db_connection() as db:
+        if await (await db.execute("SELECT 1 FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL AND god_secret", (owner_id,))).fetchone() \
+                or await (await db.execute("SELECT 1 FROM tcg_god_promises WHERE owner_id = $1", (owner_id,))).fetchone():
+            raise ValueError(f"{owner_name} a déjà un God Pack en attente.")
+        b = await (await db.execute("SELECT id, kind FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL AND kind <> 'god' "
+                                    "ORDER BY created_at LIMIT 1", (owner_id,))).fetchone()
+        if b:
+            await db.execute("UPDATE tcg_boosters SET god_secret = TRUE WHERE id = $1", (b["id"],))
+            logger.info(f"🌈 [TCG] God Pack caché dans le booster n°{b['id']} de {owner_name} (cadeau du streamer).")
+            return {"mode": "booster", "owner": owner_name, "booster": KINDS.get(b["kind"], {}).get("name", b["kind"])}
+        await db.execute("INSERT INTO tcg_god_promises (owner_id, owner_name) VALUES ($1, $2)", (owner_id, owner_name))
+    logger.info(f"🌈 [TCG] God Pack promis à {owner_name} : son prochain booster.")
+    return {"mode": "next", "owner": owner_name}
+
+
+async def pending_god_packs() -> list:
+    """God Packs offerts pas encore ouverts : cachés dans un booster, ou promis pour le prochain."""
+    await ensure_tables()
+    async with get_db_connection() as db:
+        hid = await (await db.execute("SELECT owner_id, owner_name, kind, created_at FROM tcg_boosters WHERE opened_at IS NULL AND god_secret ORDER BY created_at")).fetchall()
+        pro = await (await db.execute("SELECT owner_id, owner_name, created_at FROM tcg_god_promises ORDER BY created_at")).fetchall()
+    return ([{"owner_id": r["owner_id"], "owner": r["owner_name"], "mode": "booster", "booster": KINDS.get(r["kind"], {}).get("name", r["kind"])} for r in hid]
+            + [{"owner_id": r["owner_id"], "owner": r["owner_name"], "mode": "next", "since": r["created_at"].isoformat()} for r in pro])
+
+
+async def cancel_god_pack(owner_id: str) -> int:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        a = await (await db.execute("UPDATE tcg_boosters SET god_secret = FALSE WHERE owner_id = $1 AND opened_at IS NULL AND god_secret RETURNING id", (str(owner_id),))).fetchall()
+        b = await (await db.execute("DELETE FROM tcg_god_promises WHERE owner_id = $1 RETURNING owner_id", (str(owner_id),))).fetchall()
+    return len(a) + len(b)
 
 
 async def _paid_booster(user_id: str, user_name: str, kind: str, source: str):
@@ -1347,6 +1397,11 @@ async def open_on_stream(user_id: str, display: str, booster_id: int | None = No
     except ValueError:
         await _say(f"@{display} tu n'as aucun booster à ouvrir. Ils se gagnent avec la récompense de points de chaîne, le podium, les subs et les bits !")
         return
+    if res.get("secret_from"):
+        was = res.pop("secret_from")
+        god_reveal(res["owner"] or display, was)
+        await _say(f"🌈✨ GOD PACK !!! @{display} ouvre son {KINDS.get(was, {}).get('name', 'booster')}… il cachait un God Pack : que des Mythiques, et peut-être une 1 of 1 !")
+    res.pop("secret_from", None)
     overlay["seq"] += 1
     overlay["queue"].append({"id": overlay["seq"], **res})
 

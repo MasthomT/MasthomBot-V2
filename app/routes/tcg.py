@@ -491,6 +491,35 @@ async def admin_test_overlay():
         _err(e)
 
 
+class GodGift(BaseModel):
+    username: str
+
+
+@admin_router.get("/admin/api/tcg/god-pack/pending")
+async def admin_god_pending():
+    return {"pending": await B.pending_god_packs()}
+
+
+@admin_router.post("/admin/api/tcg/god-pack/give")
+async def admin_god_give(payload: GodGift):
+    """Un booster pas encore ouvert du viewer devient un God Pack caché (sinon son prochain booster)."""
+    from app.core.database import get_db_connection
+    async with get_db_connection() as db:
+        v = await (await db.execute("SELECT twitch_id, username FROM viewers WHERE lower(username) = $1",
+                                    (payload.username.strip().lstrip("@").lower(),))).fetchone()
+    if not v:
+        raise HTTPException(status_code=400, detail=f"Viewer « {payload.username} » inconnu du bot.")
+    try:
+        return await B.give_god_pack(v["twitch_id"], v["username"])
+    except ValueError as e:
+        _err(e)
+
+
+@admin_router.delete("/admin/api/tcg/god-pack/{owner_id}")
+async def admin_god_cancel(owner_id: str):
+    return {"cancelled": await B.cancel_god_pack(owner_id)}
+
+
 @admin_router.post("/admin/api/tcg/test-god-pack")
 async def admin_test_god_pack():
     """Animation « GOD PACK ! » à l'écran, sans rien donner à personne."""

@@ -220,6 +220,13 @@
                     </div>
                     <div class="flex items-center gap-3"><button type="button" id="btnGodTest" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold"><i class="fas fa-play mr-1 text-amber-300"></i>Tester l'animation à l'écran</button>
                         <span id="godTestMsg" class="text-[11px] text-slate-500">Rien n'est donné : seulement l'animation sur l'overlay.</span></div>
+                    <div class="border-t border-slate-800 pt-3 space-y-2">
+                        <label class="lbl">Offrir un God Pack caché</label>
+                        <p class="text-[11px] text-slate-500">Ça ne donne <b>pas</b> de booster en plus : l'un des boosters pas encore ouverts du viewer devient un God Pack (le prochain qu'il ouvrira). S'il n'en a aucun, c'est le <b>prochain booster qu'il gagnera</b>. Il ne voit rien avant de l'ouvrir : l'animation God Pack se lance à l'ouverture en live.</p>
+                        <div class="flex gap-2"><input class="inp" id="godName" placeholder="pseudo du viewer">
+                            <button type="button" id="btnGodGive" class="px-3 py-2 rounded-lg bg-amber-500/90 hover:bg-amber-400 text-slate-950 text-xs font-black whitespace-nowrap"><i class="fas fa-gift mr-1"></i>Offrir</button></div>
+                        <div id="godPending" class="text-xs space-y-1"></div>
+                    </div>
                 </div>
                 <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-wand-magic-sparkles text-pink-300 mr-1"></i>Cartes brillantes</h3>
@@ -758,6 +765,26 @@
         const j = await send('POST', '/admin/api/tcg/give-everyone', { kind: $('evKind').value });
         $('btnEvGive').classList.add('hidden'); $('evState').textContent = `✅ ${j.given} × ${j.kind} offerts.`; loadGain();
     };
+    async function loadGodPending() {
+        const j = await api('/admin/api/tcg/god-pack/pending');
+        $('godPending').innerHTML = j.pending.length ? j.pending.map(p => '<div class="flex items-center justify-between gap-2 bg-slate-900/60 rounded-lg px-3 py-1.5">'
+            + '<span><b class="text-amber-200">' + esc(p.owner) + '</b> <span class="text-slate-400">· ' + (p.mode === 'booster' ? 'caché dans son ' + esc(p.booster) : 'sur son prochain booster') + '</span></span>'
+            + '<button type="button" class="text-rose-300 hover:text-rose-200 text-[11px] font-bold" data-god-cancel="' + esc(p.owner_id) + '" data-god-name="' + esc(p.owner) + '">Annuler</button></div>').join('')
+            : '<span class="text-slate-500">Aucun God Pack offert en attente.</span>';
+    }
+    $('godPending').onclick = async (e) => {
+        const b = e.target.closest('[data-god-cancel]'); if (!b) return;
+        if (!confirm('Annuler le God Pack offert à ' + b.dataset.godName + ' ?')) return;
+        await send('DELETE', '/admin/api/tcg/god-pack/' + encodeURIComponent(b.dataset.godCancel)); loadGodPending();
+    };
+    $('btnGodGive').onclick = async () => {
+        const name = $('godName').value.trim(); if (!name) return;
+        const j = await send('POST', '/admin/api/tcg/god-pack/give', { username: name });
+        $('godName').value = ''; loadGodPending();
+        alert(j.mode === 'booster' ? '🌈 Son ' + j.booster + ' pas encore ouvert est devenu un God Pack caché (' + j.owner + ' ne le sait pas).'
+                                   : '🌈 ' + j.owner + ' n\'a aucun booster en attente : son PROCHAIN booster sera un God Pack.');
+    };
+    loadGodPending();
     $('btnGiveB').onclick = async () => {
         const name = $('gName').value.trim(); if (!name) return;
         const j = await send('POST', '/admin/api/tcg/give-booster', { username: name, kind: $('gKind').value, count: +$('gCount').value || 1 });
