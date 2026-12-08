@@ -229,8 +229,8 @@ class TradeAnswer(BaseModel):
 
 
 def _trade_out(t: dict) -> dict:
-    return {**t, "give": [_public(c, ("copy_id", "serial", "owner", "foil")) for c in t["give"]],
-            "want": [_public(c, ("copy_id", "serial", "owner", "foil")) for c in t["want"]]}
+    return {**t, "give": [_public(c, ("copy_id", "serial", "owner", "obtained_at", "foil")) for c in t["give"]],
+            "want": [_public(c, ("copy_id", "serial", "owner", "obtained_at", "foil")) for c in t["want"]]}
 
 
 @public_router.get("/api/tcg/trades")
@@ -300,7 +300,7 @@ async def api_fuse(card_id: int, identity: ViewerIdentity = Depends(require_view
         res = await B.fuse(identity.user_id, card_id)
     except ValueError as e:
         _err(e)
-    return {"used": res["used"], "card": _public(res["card"], ("copy_id", "serial", "owner", "foil"))}
+    return {"used": res["used"], "card": _public(res["card"], ("copy_id", "serial", "owner", "obtained_at", "foil"))}
 
 
 @public_router.get("/api/tcg/binder")
@@ -340,13 +340,13 @@ async def api_open(booster_id: int, identity: ViewerIdentity = Depends(require_v
         res = await B.open_booster(identity.user_id, booster_id)
     except ValueError as e:
         _err(e)
-    return {**res, "cards": [_public(c, ("copy_id", "serial", "owner", "foil")) for c in res["cards"]]}
+    return {**res, "cards": [_public(c, ("copy_id", "serial", "owner", "obtained_at", "foil")) for c in res["cards"]]}
 
 
 @public_router.post("/api/tcg/hidden/{copy_id}/reveal")
 async def api_reveal(copy_id: int, identity: ViewerIdentity = Depends(require_viewer)):
     try:
-        return {"card": _public(await B.reveal(identity.user_id, copy_id), ("copy_id", "serial", "owner", "foil"))}
+        return {"card": _public(await B.reveal(identity.user_id, copy_id), ("copy_id", "serial", "owner", "obtained_at", "foil"))}
     except ValueError as e:
         _err(e)
 
@@ -537,7 +537,7 @@ async def api_share_copy(copy_id: int, identity: ViewerIdentity = Depends(requir
     if not c or c.get("owner_id") != identity.user_id or c.get("revealed") is False or c.get("status") != "published":
         raise HTTPException(404, "Cette carte n'est pas dans ta collection.")
     _share_slow_down(identity.user_id)
-    data = _public(c, ("serial", "owner", "foil"))
+    data = _public(c, ("serial", "owner", "obtained_at", "foil"))
     data["copies"] = data.get("copies") or T.COPIES.get(c.get("rarity"), 0)
     try:
         png = await tcg_share.card_image(data)
@@ -560,7 +560,7 @@ async def api_share_pull(copies: str, kind: str = "booster", identity: ViewerIde
     _share_slow_down(identity.user_id)
     data = []
     for c in cards:
-        d = _public(c, ("serial", "owner", "foil"))
+        d = _public(c, ("serial", "owner", "obtained_at", "foil"))
         d["copies"] = d.get("copies") or T.COPIES.get(c.get("rarity"), 0)
         data.append(d)
     name = B.KINDS[kind]["name"] if kind in B.KINDS else "Booster Fel-X"
@@ -590,7 +590,7 @@ async def api_showcase(owner_id: str):
     """La vitrine d'un viewer (public) : seulement les cartes qu'il a choisi de montrer."""
     cards = await B.showcase(owner_id)
     return {"name": cards[0].get("owner_name") or cards[0].get("owner") if cards else "",
-            "cards": [_public(c, ("serial", "owner", "foil")) for c in cards]}
+            "cards": [_public(c, ("serial", "owner", "obtained_at", "foil")) for c in cards]}
 
 
 # ─────────────── heure brillante (admin) ───────────────

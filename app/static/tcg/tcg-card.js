@@ -150,6 +150,15 @@
     btn.addEventListener('pointerdown', (e) => e.stopPropagation());
   }
 
+  // plaque gravée du propriétaire, sous le sceau d'une 1 of 1
+  function plaque(card) {
+    const d = card.obtained_at ? new Date(card.obtained_at) : null;
+    const when = d && !isNaN(d) ? String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear() : '';
+    return card.owner
+      ? '<span class="tcg-plaque"><b>' + esc(card.owner) + '</b><i>' + (when ? 'Depuis le ' + when : 'Propriétaire') + '</i></span>'
+      : '<span class="tcg-plaque free"><b>Sans maître</b><i>attend son élu</i></span>';
+  }
+
   // braises d'or qui montent du bas des 1 of 1 (animées seulement en grand)
   function embers() {
     let out = '<div class="tcg-embers">';
@@ -182,7 +191,7 @@
       + (card.link && /^https:\/\//.test(card.link) ? '<a class="tcg-act" href="' + esc(card.link) + '" target="_blank" rel="noopener">' + esc(card.link_label || 'Voir') + '</a>' : '')
       + '<div class="tcg-foot">'
       + '<div class="tcg-stat" style="color:#ff9a6a">' + SWORD + '<div><small>ATTAQUE</small><b style="color:#fff">' + (+card.attack || 0) + '</b></div></div>'
-      + (r === 'unique' ? '<div class="tcg-ser"><span class="tcg-seal"><b>1</b><i>OF</i><b>1</b></span>' + (card.owner ? '<em>' + esc(card.owner) + '</em>' : '') + '</div>'
+      + (r === 'unique' ? '<div class="tcg-ser"><span class="tcg-seal"><b>1</b><i>OF</i><b>1</b></span>' + plaque(card) + '</div>'
          : '<div class="tcg-ser">' + (special ? '<span class="tcg-spec">★ ' + special + '</span>' : '') + esc(ser) + (card.owner ? '<em>' + esc(card.owner) + '</em>' : '') + '</div>')
       + '<div class="tcg-stat def" style="color:#7ec8ff"><div><small>DÉFENSE</small><b style="color:#fff">' + (+card.defense || 0) + '</b></div>' + SHIELD + '</div>'
       + '</div>'

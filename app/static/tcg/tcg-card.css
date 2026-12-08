@@ -235,8 +235,8 @@
 /* sceau d'or « 1 OF 1 » à cheval sur le pied de carte, à la place du numéro */
 .tcg.r-unique .tcg-fa { display: none; }
 .tcg.r-unique .tcg-foot { overflow: visible; }
-.tcg-seal { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: calc(var(--w) * -.115) auto .15em;
-  width: calc(var(--w) * .2); aspect-ratio: 1; border-radius: 50%; color: #2a1f08; font-family: 'Kanit', sans-serif; line-height: .82; text-shadow: 0 1px 0 #fff6dc88;
+.tcg-seal { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: calc(var(--w) * -.1) auto .1em;
+  width: calc(var(--w) * .17); aspect-ratio: 1; border-radius: 50%; color: #2a1f08; font-family: 'Kanit', sans-serif; line-height: .82; text-shadow: 0 1px 0 #fff6dc88;
   background: radial-gradient(circle at 34% 28%, #fffaf0 0%, #f3dc9c 18%, #c9a24e 52%, #7a5a1c 100%);
   box-shadow: 0 0 0 calc(var(--w) * .006) #fff4d6 inset, 0 0 0 calc(var(--w) * .014) #8a6a2a inset, 0 0 0 calc(var(--w) * .017) #f3dc9c inset,
               0 0 0 calc(var(--w) * .006) #000, 0 calc(var(--w) * .012) calc(var(--w) * .03) #000c, 0 0 calc(var(--w) * .06) #e6c77daa; }
@@ -245,6 +245,20 @@
 .tcg.big .tcg-seal::before { animation: tcg-spin 4s linear infinite; }
 .tcg-seal b { font-size: 1.5em; font-weight: 800; }
 .tcg-seal i { font-style: normal; font-size: .62em; font-weight: 800; letter-spacing: .25em; margin: .12em 0 .1em .25em; }
+/* plaque gravée : or brossé, lettres creusées */
+.tcg-plaque { position: relative; display: block; margin: .1em auto 0; padding: .18em 1em .22em; width: calc(var(--w) * .36); box-sizing: border-box; border-radius: .25em; overflow: hidden;
+  font-family: 'Kanit', sans-serif; color: #3a2a0a; text-shadow: 0 1px 0 #fff4d699, 0 -1px 0 #0000004d; letter-spacing: .02em; white-space: nowrap;
+  background: repeating-linear-gradient(90deg, #ffffff14 0 1px, #0000 1px 3px), linear-gradient(180deg, #fbeec4 0%, #e6c77d 40%, #b8923f 75%, #d9b866 100%);
+  box-shadow: 0 0 0 1px #6b5424, 0 0 0 2px #f3dc9c88, 0 .15em .3em #000c, inset 0 1px 0 #fff8, inset 0 -1px 0 #0004; }
+.tcg-plaque::before, .tcg-plaque::after { content: ''; position: absolute; top: 50%; width: .32em; aspect-ratio: 1; border-radius: 50%; transform: translateY(-50%);
+  background: radial-gradient(circle at 35% 35%, #fff6dc, #8a6a2a); box-shadow: 0 0 0 .5px #4a3810; }      /* rivets */
+.tcg-plaque::before { left: .3em; } .tcg-plaque::after { right: .3em; }
+.tcg-plaque b { display: block; font-size: .9em; font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
+.tcg-plaque b small { font-size: .78em; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; opacity: .8; }
+.tcg-plaque i { display: block; font-style: normal; font-size: .58em; font-weight: 700; letter-spacing: .1em; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; opacity: .78; }
+.tcg-plaque.free { filter: saturate(.35) brightness(.8); }
+.tcg.r-unique .tcg-foot { padding-bottom: 3%; }
+
 /* balayage de lumière sur toute la carte, toutes les 6 s */
 .tcg-lux { position: absolute; inset: 0; z-index: 4; pointer-events: none; border-radius: inherit; mix-blend-mode: screen;
   background: linear-gradient(105deg, transparent 42%, #e6c77d26 47%, #fff6dcaa 50%, #e6c77d26 53%, transparent 58%) no-repeat; background-size: 300% 100%;
