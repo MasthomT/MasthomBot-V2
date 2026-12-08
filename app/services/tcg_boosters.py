@@ -1252,6 +1252,17 @@ overlay = {"drop": None, "opening": None, "queue": [], "seq": 0, "show": None, "
 GOD_SEC = 11          # révélation d'un God Pack à l'écran (le booster gagné se secoue puis devient un God Pack)
 
 
+_BURST_HOLD = {"epique": .6, "legendaire": 1.2, "mythique": 2.0, "unique": 3.0}   # lumière du booster (overlay)
+_ANTICIPATION = {"legendaire": 1.3, "mythique": 1.9, "unique": 2.7}                  # carte qui s'éveille avant de se retourner
+
+
+def _opening_sec(cards) -> float:
+    """Durée d'affichage d'une ouverture : déchirure (~4 s) + 5 cartes retournées + temps pour les voir,
+    plus la lumière du booster et l'éveil de chaque carte Légendaire et plus."""
+    rars = [c.get("rarity") for c in (cards or []) if isinstance(c, dict)]
+    return 18 + max([_BURST_HOLD.get(r, 0) for r in rars] or [0]) + sum(_ANTICIPATION.get(r, 0) for r in rars)
+
+
 def god_reveal(owner: str, from_kind: str):
     """Animation « GOD PACK ! » sur l'overlay : le booster qu'on aurait eu se secoue et laisse place au God Pack."""
     overlay["seq"] += 1
@@ -1354,6 +1365,36 @@ async def catch_drop(user_id: str, display: str):
                "Elle est dans sa collection sur fel-x.icu/cartes.")
 
 
+async def test_opening(best: str) -> dict:
+    """Démo d'une ouverture de booster dont la meilleure carte a la rareté voulue (lumière du booster + éveil de la carte),
+    sans rien donner à personne. S'il n'existe aucune carte publiée de cette rareté, une autre carte est affichée avec."""
+    if best not in ORDER:
+        raise ValueError("Rareté inconnue.")
+    lower = ORDER[:ORDER.index(best)]
+    async with get_db_connection() as db:
+        rows = await (await db.execute(
+            "SELECT id, rarity FROM tcg_cards WHERE status = 'published' ORDER BY random() LIMIT 300")).fetchall()
+    top = next((r["id"] for r in rows if r["rarity"] == best), None)
+    low = [r["id"] for r in rows if r["rarity"] in lower and r["rarity"] not in ("epique", "legendaire", "mythique", "unique")][:4]
+    fill = [r["id"] for r in rows if r["id"] != top and r["id"] not in low]
+    ids = (low + fill)[:4]
+    if top is None and fill:
+        top = fill[-1]
+    if len(ids) < 4 or top is None:
+        raise ValueError("Pas assez de cartes publiées pour la démo.")
+    hand = [await T.get_card(i) for i in ids]
+    for c in hand:
+        if c["rarity"] not in lower:
+            c["rarity"] = lower[min(2, len(lower) - 1)] if lower else c["rarity"]
+    hand = sorted(hand, key=lambda c: ORDER.index(c["rarity"])) + [{**(await T.get_card(top)), "rarity": best}]
+    for n, c in enumerate(hand):
+        c.update(serial=n + 1, owner="Test", copy_id=0)
+    overlay["seq"] += 1
+    overlay["queue"].append({"id": overlay["seq"], "booster": {"id": 0, "kind": "premium", "name": KINDS["premium"]["name"]},
+                             "owner": "Test", "cards": hand})
+    return {"status": "ok", "seconds": round(_opening_sec(hand))}
+
+
 async def test_overlay() -> dict:
     """Démo à l'écran sans rien donner à personne : un drop (attrapé par « Test »), une ouverture de booster, puis une carte montrée."""
     async with get_db_connection() as db:
@@ -1449,7 +1490,7 @@ def overlay_state() -> dict:
         pass
     elif (not op or now > op["until"]) and overlay["queue"]:
         nxt = overlay["queue"].pop(0)
-        overlay["opening"] = op = {**nxt, "until": now + 18}   # déchirure (~4 s) + 5 cartes retournées + temps pour les voir
+        overlay["opening"] = op = {**nxt, "until": now + _opening_sec(nxt.get("cards"))}
     elif op and now > op["until"]:
         overlay["opening"] = op = None
     sh = overlay["show"]

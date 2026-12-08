@@ -275,6 +275,16 @@
                     <p class="text-[11px] text-slate-500">Le widget « Cartes TCG » doit être activé dans Overlays › Scène OBS pour voir les drops et les ouvertures à l'écran.</p>
                     <button class="btn" id="btnDrop"><i class="fas fa-bolt mr-1"></i>Lancer un drop maintenant</button>
                     <button class="btn" id="btnTestOv" title="Un drop, une ouverture de booster et une carte montrée, sans rien donner à personne"><i class="fas fa-tv mr-1"></i>Tester l'overlay</button>
+                    <div class="pt-2 border-t border-white/5">
+                        <p class="text-[11px] text-slate-400 mb-1.5">Voir l'animation d'ouverture selon la meilleure carte du booster (rien n'est donné) :</p>
+                        <div class="flex flex-wrap gap-1.5" id="openDemos">
+                            <button class="btn" data-open-demo="epique" style="color:#b88cff">Épique</button>
+                            <button class="btn" data-open-demo="legendaire" style="color:#ffd25a">Légendaire</button>
+                            <button class="btn" data-open-demo="mythique" style="color:#ff5a4e">Mythique</button>
+                            <button class="btn" data-open-demo="unique" style="color:#e6c77d">1 of 1</button>
+                        </div>
+                        <p class="text-[11px] text-slate-500 mt-1" id="openDemoMsg"></p>
+                    </div>
                 </div>
             </div>
             <div class="flex justify-end"><button class="btn btn-main" id="btnSaveCfg"><i class="fas fa-floppy-disk mr-1"></i>Enregistrer les réglages</button></div>
@@ -734,6 +744,10 @@
     $('btnFoilStop').onclick = async () => { fh = await send('POST', '/admin/api/tcg/foil-hour/stop'); fhAt = Date.now(); fhShow(); };
     setInterval(fhShow, 1000); setInterval(() => { if (!document.hidden) fhLoad().catch(() => {}); }, 15000); fhLoad().catch(() => {});
     $('btnTestOv').onclick = async () => { await send('POST', '/admin/api/tcg/test-overlay'); alert("Démo lancée sur l'overlay (environ 30 s) : drop en haut à droite, ouverture d'un booster au centre, puis une carte montrée à gauche. Rien n'est donné à personne."); };
+    document.querySelectorAll('[data-open-demo]').forEach(b => b.onclick = async () => {
+        const j = await send('POST', '/admin/api/tcg/test-opening/' + b.dataset.openDemo);
+        $('openDemoMsg').textContent = 'Ouverture « ' + b.textContent + ' » ajoutée à la file de l\'overlay (environ ' + j.seconds + ' s) ✓';
+    });
     $('btnDrop').onclick = async () => { const j = await send('POST', '/admin/api/tcg/drop'); alert('Drop lancé : « ' + j.card + ' » (' + j.rarity + ').'); };
     // ── giveaway ──
     let gwTick = null;

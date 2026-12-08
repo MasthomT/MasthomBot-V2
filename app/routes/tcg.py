@@ -515,6 +515,15 @@ async def admin_test_overlay():
         _err(e)
 
 
+@admin_router.post("/admin/api/tcg/test-opening/{rarity}")
+async def admin_test_opening(rarity: str):
+    """Démo d'ouverture dont la meilleure carte a cette rareté (animations de lumière), sans rien donner à personne."""
+    try:
+        return await B.test_opening(rarity)
+    except ValueError as e:
+        _err(e)
+
+
 class GodGift(BaseModel):
     username: str
 
