@@ -71,7 +71,6 @@ DEFAULT_CONFIG = {
         "bought": "🃏 @{user} s'offre un {booster} ! {hint}",
         "failed": "@{user} impossible de te donner ton {booster} pour le moment : points remboursés.",
     },
-    "open_window_sec": 30,      # !ouvrir ouvre en live le booster qu'on vient de gagner, dans ce délai (0 = n'importe quand pendant le live)
     # recycler un double : l'exemplaire est détruit (son numéro repart dans les boosters), le viewer gagne des éclats
     "recycle": {"enabled": True, "shards": {"base": 1, "commune": 2, "rare": 5, "epique": 15, "legendaire": 40, "mythique": 100},
                 "shop": [[30, "booster"], [100, "xl"]]},
@@ -202,8 +201,6 @@ def clean_config(new: dict, current: dict) -> dict:
                         "cooldown_sec": _cooldown(r.get("cooldown_sec"), base.get("cooldown_sec", 0)),
                         "max_per_stream": max(0, min(1000, int(r.get("max_per_stream") or 0)))})
         cfg["rewards"] = out
-    if "open_window_sec" in new:
-        cfg["open_window_sec"] = max(0, min(600, int(new.get("open_window_sec") or 0)))
     if isinstance(new.get("podium"), dict):
         cfg["podium"] = {p: kind(new["podium"].get(p)) for p in ("1", "2", "3")}
     if isinstance(new.get("sub"), dict):
@@ -415,14 +412,9 @@ async def copies_by_id(copy_ids: list) -> list:
 
 
 # ─────────────────────────── boosters ───────────────────────────
-_just_won: dict = {}         # viewer → (moment, id du booster) : le dernier booster gagné, que !ouvrir peut ouvrir en live
-
-
 def open_hint(cfg: dict) -> str:
     """Comment ouvrir un booster qu'on vient de gagner (phrase reprise dans les annonces du t'chat)."""
-    w = int(cfg.get("open_window_sec") or 0)
-    return (f"Tape !{cfg['open_command']} dans les {w} s pour l'ouvrir en live, ou ouvre-le sur fel-x.icu/boosters." if w
-            else f"Ouvre-le sur fel-x.icu/boosters ou avec !{cfg['open_command']} pendant le live.")
+    return f"Tape !{cfg['open_command']} pour l'ouvrir en live, ou ouvre-le sur fel-x.icu/boosters."
 
 
 async def grant_booster(owner_id: str, owner_name: str, kind: str, source: str, count: int = 1) -> int:
@@ -434,7 +426,6 @@ async def grant_booster(owner_id: str, owner_name: str, kind: str, source: str, 
             row = await (await db.execute("INSERT INTO tcg_boosters (owner_id, owner_name, kind, source) VALUES ($1, $2, $3, $4) RETURNING id",
                                           (str(owner_id), owner_name, kind, source[:40]))).fetchone()
             if row:
-                _just_won[str(owner_id)] = (time.time(), row["id"])
                 if kind != "god" and await (await db.execute("DELETE FROM tcg_god_promises WHERE owner_id = $1 RETURNING owner_id", (str(owner_id),))).fetchone():
                     await db.execute("UPDATE tcg_boosters SET god_secret = TRUE WHERE id = $1", (row["id"],))
                     logger.info(f"🌈 [TCG] God Pack promis caché dans le nouveau booster n°{row['id']} de {owner_name}.")
@@ -857,8 +848,7 @@ async def on_trophy(user_id: str, user_name: str, tier: str, label: str) -> str:
         kind = cfg["trophy"].get(tier or "Standard", cfg["trophy"].get("Standard", ""))
         if not kind or not await grant_booster(user_id, user_name, kind, f"trophée {label}"):
             return ""
-        w = int(cfg.get("open_window_sec") or 0)
-        return f"🃏 +1 {KINDS[kind]['name']}" + (f" (!{cfg['open_command']} dans les {w} s pour l'ouvrir en live)" if w else "")
+        return f"🃏 +1 {KINDS[kind]['name']} (!{cfg['open_command']} pour l'ouvrir en live)"
     except Exception as e:
         logger.error(f"❌ [TCG] Booster de trophée non donné à {user_name} : {e}")
         return ""
@@ -952,7 +942,7 @@ async def on_raid(raider_id: str, raider_name: str, viewers: int):
         parts = ([f"{boosters} booster{'s' if boosters > 1 else ''}"] if boosters else []) + ([f"{rest} carte{'s' if rest > 1 else ''} à découvrir"] if rest else [])
         full = await get_config()
         await _say(f"🃏 Merci pour le raid @{raider_name} ! Tu gagnes {' + '.join(parts)} du TCG Fel-X (fel-x.icu/boosters)."
-                   + (f" !{full['open_command']} dans les {full['open_window_sec']} s pour ouvrir un booster en live !" if boosters and full.get("open_window_sec") else ""))
+                   + (f" !{full['open_command']} pour ouvrir un booster en live !" if boosters else ""))
     if cfg["viewer_cards"]:
         _raid.update(until=time.time() + cfg["window_min"] * 60, raider=raider_name, cards=cfg["viewer_cards"])
         _raid_rewarded.clear()
@@ -981,18 +971,7 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
         await catch_drop(uid, display)
         return True
     if word == cfg["open_command"]:
-        w = int(cfg.get("open_window_sec") or 0)
-        if not w:
-            await open_on_stream(uid, display)
-            return True
-        at, bid = _just_won.get(uid, (0, None))
-        if bid and time.time() - at <= w:
-            _just_won.pop(uid, None)
-            await open_on_stream(uid, display, bid)
-        elif await _is_live() and time.time() - _info_last.get("open:" + uid, 0) > 60:
-            _info_last["open:" + uid] = time.time()
-            await _say(f"@{display} !{cfg['open_command']} marche dans les {w} s après avoir gagné un booster. "
-                       f"Tes boosters t'attendent sur fel-x.icu/boosters 🃏")
+        await open_on_stream(uid, display)
         return True
     if word in INFO_COMMANDS:
         await say_status(uid, display)
