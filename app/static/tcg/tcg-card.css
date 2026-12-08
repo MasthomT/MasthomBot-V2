@@ -197,16 +197,68 @@
 /* scintillement lent, seulement sur les cartes en grand (fixe dans les grilles) */
 .tcg.big.r-mythique .tcg-spark { animation: tcg-twinkle 3.5s ease-in-out infinite alternate; }
 .tcg.big.r-unique .tcg-spark { animation: tcg-twinkle 4s ease-in-out infinite alternate; }
-.tcg.r-unique { --c: #ff8ad8; --c2: #6b1f8a; --glow: #ff6ad890; }
-.tcg.r-unique .tcg-face { --tcg-ang: 0deg; background: conic-gradient(from var(--tcg-ang), #ff3cac, #ffd23c, #3cffa1, #3cc9ff, #a43cff, #ff3cac); }
-.tcg.big.r-unique .tcg-face { animation: tcg-spin 16s linear infinite; }
-.tcg.r-unique .tcg-in { background: radial-gradient(120% 60% at 50% 0%, #3a1758 0%, #0d0a18 65%); }
-.tcg.r-unique .tcg-holo { opacity: calc(.35 + var(--o) * .45); filter: saturate(1.4);
-  background: conic-gradient(from 90deg at var(--mx) var(--my), #ff3cac66, #ffd23c66, #3cffa166, #3cc9ff66, #a43cff66, #ff3cac66); }
-.tcg.r-unique .tcg-spark { opacity: calc(.35 + var(--o) * .6);
-  background-image: radial-gradient(#fff 1.3px, transparent 1.7px), radial-gradient(#ffd6f5 1px, transparent 1.3px); background-size: 16px 16px, 9px 9px; background-position: 0 0, 4px 6px; }
-.tcg-sig { position: absolute; right: 9%; top: 47%; font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 1.9em; color: #fff; transform: rotate(-10deg);
-           text-shadow: 0 0 .3em #ff7ad9, 0 0 .08em #fff; pointer-events: none; }
+/* 1 of 1 : « Black Premium », comme le God Pack — laque noire veloutée, filet or champagne, reflet doré qui fait le tour du cadre */
+.tcg.r-unique { --c: #e6c77d; --c2: #6b5424; --glow: #e6c77d66; }
+.tcg.r-unique .tcg-face { --tcg-ang: 200deg;
+  background: conic-gradient(from var(--tcg-ang), #0a0a0c 0deg, #121215 250deg, #6b5424 300deg, #e6c77d 325deg, #fff4d6 335deg, #e6c77d 345deg, #6b5424 355deg, #0a0a0c 360deg);
+  box-shadow: 0 0 0 1px #e6c77d inset, 0 0 0 2px #000 inset, 0 calc(var(--w) * .06) calc(var(--w) * .14) #000, 0 0 calc(var(--w) * .1) #e6c77d55, 0 0 calc(var(--w) * .22) #000; }
+.tcg.big.r-unique .tcg-face { animation: tcg-spin 9s linear infinite; }
+.tcg.r-unique .tcg-in, .tcg.r-unique.fullart .tcg-in { background: radial-gradient(120% 60% at 50% 0%, #1f1b12 0%, #070708 62%, #030304 100%);
+  box-shadow: 0 0 0 1px #e6c77dcc inset, 0 0 0 3px #000 inset, 0 0 calc(var(--w) * .05) #000 inset; }
+.tcg.r-unique:not(.fullart) .tcg-in::before { opacity: .9; transform: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 120px 120px; mix-blend-mode: soft-light; }
+/* coins Art déco dorés, par-dessus tout */
+.tcg.r-unique .tcg-face::before { content: ''; position: absolute; z-index: 5; pointer-events: none; inset: calc(var(--w) * .038); --L: calc(var(--w) * .085); --t: calc(var(--w) * .006);
+  background: linear-gradient(#e6c77d, #e6c77d) 0 0 / var(--L) var(--t), linear-gradient(#e6c77d, #e6c77d) 0 0 / var(--t) var(--L),
+              linear-gradient(#e6c77d, #e6c77d) 100% 0 / var(--L) var(--t), linear-gradient(#e6c77d, #e6c77d) 100% 0 / var(--t) var(--L),
+              linear-gradient(#e6c77d, #e6c77d) 0 100% / var(--L) var(--t), linear-gradient(#e6c77d, #e6c77d) 0 100% / var(--t) var(--L),
+              linear-gradient(#e6c77d, #e6c77d) 100% 100% / var(--L) var(--t), linear-gradient(#e6c77d, #e6c77d) 100% 100% / var(--t) var(--L);
+  background-repeat: no-repeat; filter: drop-shadow(0 0 calc(var(--w) * .01) #e6c77d) drop-shadow(0 0 1px #000); opacity: .95; }
+/* badge « 1 OF 1 » en or massif */
+.tcg.r-unique .tcg-rar { color: #0b0b0d; padding: .25em .8em; border-radius: 99px; letter-spacing: .16em;
+  background: linear-gradient(180deg, #fff6dc 0%, #e6c77d 45%, #a5823a 100%); box-shadow: 0 0 0 1px #fff4d6 inset, 0 0 .8em #e6c77d99, 0 .1em .25em #000; }
+.tcg.r-unique .tcg-rar svg { filter: none; }
+.tcg.r-unique .tcg-title { color: #fbf0d2; }
+.tcg.r-unique .tcg-foot { border-top-color: #e6c77d80; }
+.tcg.r-unique .tcg-ser { color: #f3dc9c; font-weight: 600; text-shadow: 0 0 .5em #e6c77d; letter-spacing: .1em; }
+.tcg.r-unique .tcg-ser em { color: #b9a77a; text-shadow: none; letter-spacing: .02em; }
+.tcg.r-unique .tcg-info div { border-bottom-color: #e6c77d40; }
+/* reflet satiné or qui suit la souris, poussière d'or */
+.tcg.r-unique .tcg-holo { opacity: calc(.18 + var(--o) * .5); mix-blend-mode: soft-light;
+  background: linear-gradient(120deg, transparent 28%, #fff3d544 42%, #e6c77d99 49%, #fff8 51%, #e6c77d77 55%, transparent 70%);
+  background-size: 260% 260%; background-position: var(--mx) var(--my); }
+.tcg.r-unique .tcg-spark { opacity: calc(.3 + var(--o) * .55);
+  background-image: radial-gradient(#f3dc9c 1.2px, transparent 1.6px), radial-gradient(#fff 1px, transparent 1.3px); background-size: 21px 21px, 13px 13px; background-position: 0 0, 6px 8px;
+  -webkit-mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 60%); mask-image: radial-gradient(circle at var(--mx) var(--my), #000 0%, transparent 60%); }
+.tcg-sig { position: absolute; right: 9%; top: 47%; font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 1.9em; color: #fff4d6; transform: rotate(-10deg);
+           text-shadow: 0 0 .3em #e6c77d, 0 0 .08em #fff; pointer-events: none; }
+
+/* sceau d'or « 1 OF 1 » à cheval sur le pied de carte, à la place du numéro */
+.tcg.r-unique .tcg-fa { display: none; }
+.tcg.r-unique .tcg-foot { overflow: visible; }
+.tcg-seal { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; margin: calc(var(--w) * -.115) auto .15em;
+  width: calc(var(--w) * .2); aspect-ratio: 1; border-radius: 50%; color: #2a1f08; font-family: 'Kanit', sans-serif; line-height: .82; text-shadow: 0 1px 0 #fff6dc88;
+  background: radial-gradient(circle at 34% 28%, #fffaf0 0%, #f3dc9c 18%, #c9a24e 52%, #7a5a1c 100%);
+  box-shadow: 0 0 0 calc(var(--w) * .006) #fff4d6 inset, 0 0 0 calc(var(--w) * .014) #8a6a2a inset, 0 0 0 calc(var(--w) * .017) #f3dc9c inset,
+              0 0 0 calc(var(--w) * .006) #000, 0 calc(var(--w) * .012) calc(var(--w) * .03) #000c, 0 0 calc(var(--w) * .06) #e6c77daa; }
+.tcg-seal::before { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;      /* reflet métal qui tourne */
+  background: conic-gradient(from var(--tcg-ang, 0deg), transparent 0 70%, #ffffffa0 80%, transparent 90% 100%); mix-blend-mode: overlay; }
+.tcg.big .tcg-seal::before { animation: tcg-spin 4s linear infinite; }
+.tcg-seal b { font-size: 1.5em; font-weight: 800; }
+.tcg-seal i { font-style: normal; font-size: .62em; font-weight: 800; letter-spacing: .25em; margin: .12em 0 .1em .25em; }
+/* balayage de lumière sur toute la carte, toutes les 6 s */
+.tcg-lux { position: absolute; inset: 0; z-index: 4; pointer-events: none; border-radius: inherit; mix-blend-mode: screen;
+  background: linear-gradient(105deg, transparent 42%, #e6c77d26 47%, #fff6dcaa 50%, #e6c77d26 53%, transparent 58%) no-repeat; background-size: 300% 100%;
+  animation: tcg-lux 5s ease-in-out infinite; }
+@keyframes tcg-lux { 0% { background-position: 110% 0; } 38%, 100% { background-position: -10% 0; } }
+/* braises d'or qui montent du bas */
+.tcg-embers { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; border-radius: inherit; display: none; }
+.tcg.big .tcg-embers { display: block; }
+.tcg-embers i { position: absolute; bottom: -3%; width: var(--s); aspect-ratio: 1; border-radius: 50%; opacity: 0;
+  background: #ffe7a8; box-shadow: 0 0 6px 2px #e6c77dcc, 0 0 14px 4px #c9a24e66; animation: tcg-ember var(--d) linear var(--dl) infinite; }
+@keyframes tcg-ember { 0% { opacity: 0; transform: translate(0, 0) scale(1); } 10% { opacity: 1; } 70% { opacity: .8; }
+  100% { opacity: 0; transform: translate(var(--x), calc(var(--w) * -1.05)) scale(.3); } }
+@media (prefers-reduced-motion: reduce) { .tcg-lux, .tcg-embers, .tcg.big .tcg-seal::before { animation: none; display: none; } }
+.tcg.locked .tcg-lux, .tcg.locked .tcg-embers { display: none; }
 
 /* ── exemplaire brillant (foil) : film arc-en-ciel sur toute la carte, cadre irisé, badge ✦ ── */
 .tcg.foil .tcg-face { box-shadow: 0 0 0 1px #ffffff40 inset, 0 calc(var(--w) * .06) calc(var(--w) * .14) #000a, 0 0 calc(var(--w) * .1) #9fe8ff70, 0 0 calc(var(--w) * .2) var(--glow); }
@@ -221,7 +273,7 @@
               linear-gradient(115deg, transparent 30%, #ffffff60 45%, transparent 60%);
   background-size: 300% 300%, 250% 250%; background-position: var(--mx) var(--my), 0 0; animation: tcg-foil-sweep 4.5s ease-in-out infinite; }
 @keyframes tcg-foil-sweep { 0% { background-position: var(--mx) var(--my), 120% 0; } 60%, 100% { background-position: var(--mx) var(--my), -40% 0; } }
-.tcg.r-epique .tcg-foil, .tcg.r-legendaire .tcg-foil, .tcg.r-mythique .tcg-foil { opacity: calc(.07 + var(--o) * .16); }      /* elles ont déjà leur holo */
+.tcg.r-epique .tcg-foil, .tcg.r-legendaire .tcg-foil, .tcg.r-mythique .tcg-foil, .tcg.r-unique .tcg-foil { opacity: calc(.07 + var(--o) * .16); }      /* elles ont déjà leur holo */
 .tcg-fbadge { position: absolute; left: 4%; top: 6%; z-index: 2; font-size: .6em; font-weight: 800; letter-spacing: .12em; text-transform: uppercase;
   padding: .2em .65em; border-radius: 99px; color: #0b0d16; background: linear-gradient(90deg, #ffb3ec, #ffe79a, #a8ffd0, #a6e6ff, #d7c2ff);
   box-shadow: 0 0 .6em #fff8, 0 0 0 1px #fff inset; }

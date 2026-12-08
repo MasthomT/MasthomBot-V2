@@ -29,7 +29,7 @@ CACHE_SEC = 600
 CACHE_MAX = 60
 
 RCOL = {"base": "#b4b2a9", "commune": "#6fd08c", "rare": "#5cb2ff", "epique": "#b88cff",
-        "legendaire": "#ffd25a", "mythique": "#ff5a4e", "unique": "#ff8ad8"}
+        "legendaire": "#ffd25a", "mythique": "#ff5a4e", "unique": "#e6c77d"}
 RNAME = {"base": "Base", "commune": "Commune", "rare": "Rare", "epique": "Épique",
          "legendaire": "Légendaire", "mythique": "Mythique", "unique": "1 of 1"}
 

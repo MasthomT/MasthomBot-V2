@@ -150,11 +150,18 @@
     btn.addEventListener('pointerdown', (e) => e.stopPropagation());
   }
 
+  // braises d'or qui montent du bas des 1 of 1 (animées seulement en grand)
+  function embers() {
+    let out = '<div class="tcg-embers">';
+    for (let i = 0; i < 16; i++) out += '<i style="left:' + (4 + (i * 61) % 92) + '%;--d:' + (5 + (i * 7) % 6) + 's;--dl:-' + ((i * 13) % 9) + 's;--x:' + (((i * 37) % 21) - 10) + 'px;--s:' + (2 + (i % 3)) + 'px"></i>';
+    return out + '</div>';
+  }
+
   function render(card, opts) {
     opts = opts || {};
     const r = RAR[card.rarity] ? card.rarity : 'base';
     const el = document.createElement('div');
-    const fa = card.variant === 'fullart';
+    const fa = card.variant === 'fullart' || r === 'unique';     // une 1 of 1 est toujours en full art
     el.className = 'tcg r-' + r + ' t-' + (TYPES[card.type] ? card.type : 'moment') + (opts.locked ? ' locked' : '') + (card.foil ? ' foil' : '') + (fa ? ' fullart' : '');
     if (opts.width) el.style.setProperty('--w', opts.width + 'px');
     if ((opts.width || 270) >= 260) el.classList.add('big');      // carte en grand : le cadre des Mythiques / 1 of 1 tourne (fixe dans les grilles)
@@ -175,11 +182,12 @@
       + (card.link && /^https:\/\//.test(card.link) ? '<a class="tcg-act" href="' + esc(card.link) + '" target="_blank" rel="noopener">' + esc(card.link_label || 'Voir') + '</a>' : '')
       + '<div class="tcg-foot">'
       + '<div class="tcg-stat" style="color:#ff9a6a">' + SWORD + '<div><small>ATTAQUE</small><b style="color:#fff">' + (+card.attack || 0) + '</b></div></div>'
-      + '<div class="tcg-ser">' + (special ? '<span class="tcg-spec">★ ' + special + '</span>' : '') + esc(ser) + (card.owner ? '<em>' + esc(card.owner) + '</em>' : '') + '</div>'
+      + (r === 'unique' ? '<div class="tcg-ser"><span class="tcg-seal"><b>1</b><i>OF</i><b>1</b></span>' + (card.owner ? '<em>' + esc(card.owner) + '</em>' : '') + '</div>'
+         : '<div class="tcg-ser">' + (special ? '<span class="tcg-spec">★ ' + special + '</span>' : '') + esc(ser) + (card.owner ? '<em>' + esc(card.owner) + '</em>' : '') + '</div>')
       + '<div class="tcg-stat def" style="color:#7ec8ff"><div><small>DÉFENSE</small><b style="color:#fff">' + (+card.defense || 0) + '</b></div>' + SHIELD + '</div>'
       + '</div>'
       + (r === 'unique' && card.signature ? '<div class="tcg-sig">' + esc(card.signature) + '</div>' : '')
-      + '</div></div><div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' + glitter(card) : '');
+      + '</div>' + (r === 'unique' ? '<div class="tcg-lux"></div>' + embers() : '') + '</div><div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' + glitter(card) : '');
     if (opts.tilt !== false) tilt(el);
     sound(el, card);
     return el;
@@ -420,7 +428,7 @@
     requestAnimationFrame(step);
   }
 
-  const RCOL = { base: '#b4b2a9', commune: '#6fd08c', rare: '#5cb2ff', epique: '#b88cff', legendaire: '#ffd25a', mythique: '#ff5a4e', unique: '#ff8ad8' };
+  const RCOL = { base: '#b4b2a9', commune: '#6fd08c', rare: '#5cb2ff', epique: '#b88cff', legendaire: '#ffd25a', mythique: '#ff5a4e', unique: '#e6c77d' };
   // Dos de carte : cadre doré, ornements d'angle, motif guilloché, médaillon gravé avec Félix.
   function back(width) {
     defs();
