@@ -27,6 +27,10 @@
         .st-proposed { background: #78350f; color: #fcd34d; } .st-rejected, .st-retired { background: #450a0a; color: #fca5a5; }
         #drawer { transition: transform .25s ease; }
         #drawer.closed, #colDrawer.closed { transform: translateX(105%); }
+        /* onglet Boosters & gains : cadres à leur taille naturelle, rangés en 2 colonnes (pas étirés à la hauteur du voisin) */
+        .masonry { column-gap: 1.25rem; }
+        @media (min-width: 1024px) { .masonry { columns: 2; } }
+        .masonry > .panel { break-inside: avoid; margin-bottom: 1.25rem; }
     </style>
 </head>
 <body class="font-sans antialiased flex min-h-screen">
@@ -99,7 +103,7 @@
         </section>
 
         <section id="tab-gain" class="hidden space-y-5">
-            <div class="grid lg:grid-cols-2 gap-5">
+            <div class="masonry">
                 <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-gift text-indigo-400 mr-1"></i>Récompense « booster du live » (points de chaîne)</h3>
                     <p class="text-xs text-slate-400">Une fois par live et par viewer (au-delà, le bot rembourse les points). Créée sur Twitch à l'enregistrement.</p>
@@ -274,7 +278,7 @@
                 </div>
             </div>
             <div class="flex justify-end"><button class="btn btn-main" id="btnSaveCfg"><i class="fas fa-floppy-disk mr-1"></i>Enregistrer les réglages</button></div>
-            <div class="grid lg:grid-cols-2 gap-5">
+            <div class="masonry">
                 <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-gift text-pink-300 mr-1"></i>Giveaway de boosters</h3>
                     <p class="text-[11px] text-slate-500">Pendant le live : les viewers tapent la commande, et des gagnants sont tirés au sort à la fin. Tout le monde peut participer (sauf toi et les bots).</p>
@@ -299,7 +303,7 @@
                     <button class="btn btn-main hidden" id="btnEvGive"></button>
                 </div>
             </div>
-            <div class="grid lg:grid-cols-2 gap-5">
+            <div class="masonry">
                 <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-hand-holding-heart text-pink-300 mr-1"></i>Offrir un booster</h3>
                     <div class="grid grid-cols-[1fr_auto_80px_auto] gap-2">
