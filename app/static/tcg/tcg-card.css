@@ -196,13 +196,13 @@
 @keyframes tcg-twinkle { from { filter: brightness(.7); } to { filter: brightness(1.6); } }
 /* scintillement lent, seulement sur les cartes en grand (fixe dans les grilles) */
 .tcg.big.r-mythique .tcg-spark { animation: tcg-twinkle 3.5s ease-in-out infinite alternate; }
-.tcg.big.r-unique .tcg-spark { animation: tcg-twinkle 4s ease-in-out infinite alternate; }
+.tcg.r-unique .tcg-spark { animation: tcg-twinkle 4s ease-in-out infinite alternate; }   /* 1 of 1 : effets visibles à toutes les tailles */
 /* 1 of 1 : « Black Premium », comme le God Pack — laque noire veloutée, filet or champagne, reflet doré qui fait le tour du cadre */
 .tcg.r-unique { --c: #e6c77d; --c2: #6b5424; --glow: #e6c77d66; }
 .tcg.r-unique .tcg-face { --tcg-ang: 200deg;
   background: conic-gradient(from var(--tcg-ang), #0a0a0c 0deg, #121215 250deg, #6b5424 300deg, #e6c77d 325deg, #fff4d6 335deg, #e6c77d 345deg, #6b5424 355deg, #0a0a0c 360deg);
   box-shadow: 0 0 0 1px #e6c77d inset, 0 0 0 2px #000 inset, 0 calc(var(--w) * .06) calc(var(--w) * .14) #000, 0 0 calc(var(--w) * .1) #e6c77d55, 0 0 calc(var(--w) * .22) #000; }
-.tcg.big.r-unique .tcg-face { animation: tcg-spin 9s linear infinite; }
+.tcg.r-unique .tcg-face { animation: tcg-spin 9s linear infinite; }
 .tcg.r-unique .tcg-in, .tcg.r-unique.fullart .tcg-in { background: radial-gradient(120% 60% at 50% 0%, #1f1b12 0%, #070708 62%, #030304 100%);
   box-shadow: 0 0 0 1px #e6c77dcc inset, 0 0 0 3px #000 inset, 0 0 calc(var(--w) * .05) #000 inset; }
 .tcg.r-unique:not(.fullart) .tcg-in::before { opacity: .9; transform: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 120px 120px; mix-blend-mode: soft-light; }
@@ -242,7 +242,7 @@
               0 0 0 calc(var(--w) * .006) #000, 0 calc(var(--w) * .012) calc(var(--w) * .03) #000c, 0 0 calc(var(--w) * .06) #e6c77daa; }
 .tcg-seal::before { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;      /* reflet métal qui tourne */
   background: conic-gradient(from var(--tcg-ang, 0deg), transparent 0 70%, #ffffffa0 80%, transparent 90% 100%); mix-blend-mode: overlay; }
-.tcg.big .tcg-seal::before { animation: tcg-spin 4s linear infinite; }
+.tcg-seal::before { animation: tcg-spin 4s linear infinite; }
 .tcg-seal b { font-size: 1.5em; font-weight: 800; }
 .tcg-seal i { font-style: normal; font-size: .62em; font-weight: 800; letter-spacing: .25em; margin: .12em 0 .1em .25em; }
 /* plaque gravée : or brossé, lettres creusées */
@@ -312,12 +312,13 @@
 @keyframes tcg-lux { 0% { background-position: 110% 0; } 38%, 100% { background-position: -10% 0; } }
 /* braises d'or qui montent du bas */
 .tcg-embers { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; border-radius: inherit; display: none; }
-.tcg.big .tcg-embers { display: block; }
+.tcg.r-unique .tcg-embers { display: block; }
+.tcg.r-unique:not(.big) .tcg-embers i { box-shadow: 0 0 3px 1px #e6c77dcc, 0 0 7px 2px #c9a24e66; }   /* en petit : braises plus fines */
 .tcg-embers i { position: absolute; bottom: -3%; width: var(--s); aspect-ratio: 1; border-radius: 50%; opacity: 0;
   background: #ffe7a8; box-shadow: 0 0 6px 2px #e6c77dcc, 0 0 14px 4px #c9a24e66; animation: tcg-ember var(--d) linear var(--dl) infinite; }
 @keyframes tcg-ember { 0% { opacity: 0; transform: translate(0, 0) scale(1); } 10% { opacity: 1; } 70% { opacity: .8; }
   100% { opacity: 0; transform: translate(var(--x), calc(var(--w) * -1.05)) scale(.3); } }
-@media (prefers-reduced-motion: reduce) { .tcg-lux, .tcg-embers, .tcg.big .tcg-seal::before { animation: none; display: none; } }
+@media (prefers-reduced-motion: reduce) { .tcg-lux, .tcg-embers { animation: none; display: none; } .tcg-seal::before { animation: none; } }
 .tcg.locked .tcg-lux, .tcg.locked .tcg-embers { display: none; }
 
 /* ── exemplaire brillant (foil) : film arc-en-ciel sur toute la carte, cadre irisé, badge ✦ ── */
@@ -362,7 +363,7 @@
 .tcg.locked .tcg-glitter { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .tcg-glitter::before, .tcg-glitter::after { animation: none; opacity: .3; }
-  .tcg.big.r-mythique .tcg-face, .tcg.big.r-unique .tcg-face, .tcg.big.r-mythique .tcg-spark, .tcg.big.r-unique .tcg-spark { animation: none; }
+  .tcg.big.r-mythique .tcg-face, .tcg.r-unique .tcg-face, .tcg.big.r-mythique .tcg-spark, .tcg.r-unique .tcg-spark { animation: none; }
   .tcg-glitter i { animation: none; opacity: .8; transform: translate(-50%, -50%) scale(.6) rotate(20deg); } }
 
 /* exemplaire pas encore possédé (collection) */
@@ -556,3 +557,42 @@
 .tcg-art .pic.quote .qm { position: absolute; left: 4%; top: -4%; font-style: normal; font-size: 3.4em; line-height: 1; color: var(--t); opacity: .55; font-family: Georgia, serif; }
 .tcg-art .pic.quote .qm.end { left: auto; right: 4%; top: auto; bottom: -14%; }
 .tcg.t-citation .tcg-flavor { display: none; }
+
+/* ── 1 of 1 « Black / Gold / Emerald » : cadre massif en laque noire gravée, double filet or et émeraude,
+      ornements ciselés aux coins avec une émeraude, signature dorée de Masthou ── */
+.tcg.r-unique { --em: #3ddc84; --em2: #0d4f34; }
+.tcg.r-unique .tcg-face { padding: calc(var(--w) * .058);
+  background:
+    repeating-linear-gradient(45deg, #ffffff07 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(-45deg, #e6c77d0e 0 1px, transparent 1px 5px),
+    conic-gradient(from var(--tcg-ang), #08080a 0deg, #101013 286deg, #0d4f3488 300deg, #3ddc8466 310deg, #6b542488 318deg, #e6c77dcc 330deg, #fff4d6 336deg, #e6c77dcc 342deg, #6b542466 350deg, #08080a 358deg);
+  box-shadow:
+    0 0 0 calc(var(--w) * .006) #b8954a inset, 0 0 0 calc(var(--w) * .009) #fff2c4 inset, 0 0 0 calc(var(--w) * .013) #6b5424 inset,
+    0 0 0 calc(var(--w) * .016) #000 inset,
+    0 calc(var(--w) * .06) calc(var(--w) * .14) #000, 0 0 calc(var(--w) * .1) #e6c77d44, 0 0 calc(var(--w) * .2) #3ddc8418; }
+.tcg.r-unique .tcg-in, .tcg.r-unique.fullart .tcg-in {
+  box-shadow: 0 0 0 calc(var(--w) * .004) var(--em) inset, 0 0 0 calc(var(--w) * .008) #000 inset, 0 0 0 calc(var(--w) * .012) #e6c77d inset,
+              0 0 0 calc(var(--w) * .015) #000 inset, 0 0 calc(var(--w) * .06) #000 inset; }
+.tcg.r-unique .tcg-face::before { display: none; }                 /* les coins Art déco laissent place aux ornements */
+.tcg-orn { position: absolute; width: calc(var(--w) * .2); aspect-ratio: 1; z-index: 6; pointer-events: none;
+  filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 calc(var(--w) * .01) #e6c77d77);
+  background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23fff4d6'/%3E%3Cstop offset='.45' stop-color='%23e6c77d'/%3E%3Cstop offset='1' stop-color='%236b5424'/%3E%3C/linearGradient%3E%3CradialGradient id='e' cx='.35' cy='.3' r='.8'%3E%3Cstop offset='0' stop-color='%23d9ffe9'/%3E%3Cstop offset='.35' stop-color='%233ddc84'/%3E%3Cstop offset='1' stop-color='%230a3d27'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cg fill='none' stroke='url(%23g)' stroke-linecap='round'%3E%3Cpath d='M6 94 V18 Q6 6 18 6 H94' stroke-width='4'/%3E%3Cpath d='M14 80 V24 Q14 14 24 14 H80' stroke-width='1.6'/%3E%3Cpath d='M6 40 Q22 40 22 24 Q22 10 36 10' stroke-width='2'/%3E%3Cpath d='M40 6 Q40 22 24 22' stroke-width='2'/%3E%3Cpath d='M50 6 q4 6 8 0 q4 6 8 0' stroke-width='1.6'/%3E%3Cpath d='M6 50 q6 4 0 8 q6 4 0 8' stroke-width='1.6'/%3E%3C/g%3E%3Cpath d='M24 15.5 L31 24 L24 32.5 L17 24Z' fill='url(%23e)' stroke='url(%23g)' stroke-width='2'/%3E%3Cpath d='M24 18.5 L27 24 L24 21Z' fill='%23ffffffcc'/%3E%3C/svg%3E"); }
+.tcg-orn.tl { top: calc(var(--w) * .01); left: calc(var(--w) * .01); }
+.tcg-orn.tr { top: calc(var(--w) * .01); right: calc(var(--w) * .01); transform: scaleX(-1); }
+.tcg-orn.bl { bottom: calc(var(--w) * .01); left: calc(var(--w) * .01); transform: scaleY(-1); }
+.tcg-orn.br { bottom: calc(var(--w) * .01); right: calc(var(--w) * .01); transform: scale(-1); }
+.tcg-autog { position: absolute; right: 4%; top: 45.5%; z-index: 3; pointer-events: none; font-family: 'Great Vibes', cursive; font-size: calc(var(--w) * .11);
+  line-height: 1.25; padding: .05em .35em .12em .3em; transform: rotate(-9deg);   /* marge : la police manuscrite déborde de sa boîte */
+  background: linear-gradient(100deg, #8a6a2e, #fff2c4 40%, #e6c77d 60%, #8a6a2e); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 1px 1px #000) drop-shadow(0 0 4px #000a); }
+.tcg-autog::after { content: ''; position: absolute; left: 14%; right: 4%; bottom: 10%; height: calc(var(--w) * .004); transform: rotate(-2deg);
+  background: linear-gradient(90deg, transparent, var(--em), #e6c77d 60%, transparent); }
+/* touches émeraude : la pastille, le sceau et quelques braises */
+.tcg.r-unique .tcg-rar { box-shadow: 0 0 0 calc(var(--w) * .004) var(--em2), 0 0 calc(var(--w) * .03) #3ddc8444; }
+.tcg.r-unique .tcg-seal { box-shadow: 0 0 0 calc(var(--w) * .006) #fff4d6 inset, 0 0 0 calc(var(--w) * .014) #8a6a2a inset, 0 0 0 calc(var(--w) * .017) #f3dc9c inset,
+  0 0 0 calc(var(--w) * .006) #000, 0 0 0 calc(var(--w) * .01) var(--em), 0 calc(var(--w) * .012) calc(var(--w) * .03) #000c, 0 0 calc(var(--w) * .06) #e6c77daa, 0 0 calc(var(--w) * .05) #3ddc8444; }
+.tcg.r-unique .tcg-embers i:nth-child(4n) { background: #c9ffe0; box-shadow: 0 0 6px 2px #3ddc84cc, 0 0 14px 4px #0d4f3466; }
+.tcg.r-unique:not(.big) .tcg-embers i:nth-child(4n) { box-shadow: 0 0 3px 1px #3ddc84cc, 0 0 7px 2px #0d4f3466; }
+.tcg.locked .tcg-autog { display: none; }
+/* le cadre épais réduit la place : l'espace vide réservé à l'image (full art) rapetisse pour que le texte garde ses 2 lignes */
+.tcg.r-unique.fullart .tcg-art { aspect-ratio: 16 / 8.6; }

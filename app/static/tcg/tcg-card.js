@@ -258,7 +258,9 @@
       + '<div class="tcg-stat def" style="color:#7ec8ff"><div><small>DÉFENSE</small><b style="color:#fff">' + (+card.defense || 0) + '</b></div>' + SHIELD + '</div>'
       + '</div>'
       + (r === 'unique' && card.signature ? '<div class="tcg-sig">' + esc(card.signature) + '</div>' : '')
-      + '</div>' + (r === 'unique' ? '<div class="tcg-lux"></div>' + embers() + '<button class="tcg-flipbtn" type="button" aria-label="Retourner la carte" title="Retourner la carte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7"/><path d="M20 4v4.7h-4.7"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.3"/><path d="M4 20v-4.7h4.7"/></svg></button>' : '') + '</div>' + (r === 'unique' ? cert(card) : '') + '<div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' + glitter(card) : '');
+      + (r === 'unique' ? '<div class="tcg-autog">Masthou</div>' : '')      // 1 of 1 : signée à l'or par Masthou
+      + '</div>' + (r === 'unique' ? '<i class="tcg-orn tl"></i><i class="tcg-orn tr"></i><i class="tcg-orn bl"></i><i class="tcg-orn br"></i>'
+        + '<div class="tcg-lux"></div>' + embers() + '<button class="tcg-flipbtn" type="button" aria-label="Retourner la carte" title="Retourner la carte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7"/><path d="M20 4v4.7h-4.7"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.3"/><path d="M4 20v-4.7h4.7"/></svg></button>' : '') + '</div>' + (r === 'unique' ? cert(card) : '') + '<div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' + glitter(card) : '');
     if (opts.tilt !== false) tilt(el);
     sound(el, card);
     if (r === 'unique') flippable(el, card);
