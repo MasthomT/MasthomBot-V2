@@ -479,7 +479,7 @@ _records_task = None
 
 
 async def refresh_records(delay: float = 0) -> int:
-    """Met à jour les cartes Record juste après un raid, des bits, des subs offerts ou un Hype Train (sans attendre la synchro des 6 h).
+    """Met à jour les cartes Record juste après un raid, des bits, des subs offerts ou un Hype Train dès que l'évènement arrive (sans attendre la synchro des 6 h).
     Le record de viewers, lui, suit la synchro complète."""
     if delay:
         await asyncio.sleep(delay)
@@ -500,12 +500,26 @@ async def refresh_records(delay: float = 0) -> int:
         return 0
 
 
+_records_again = False
+
+
+async def _records_loop():
+    global _records_again
+    while True:
+        _records_again = False
+        await refresh_records()
+        if not _records_again:
+            return
+
+
 def schedule_records_refresh():
-    """Appelé à chaque raid / bits / subs offerts / Hype Train : une seule mise à jour groupée 30 s plus tard."""
-    global _records_task
+    """Appelé à chaque raid / bits / subs offerts / Hype Train : la carte Record se met à jour tout de suite.
+    Si une mise à jour tourne déjà, on en relance une juste après (pour ne rater aucun évènement)."""
+    global _records_task, _records_again
     if _records_task and not _records_task.done():
+        _records_again = True
         return
-    _records_task = asyncio.create_task(refresh_records(30))
+    _records_task = asyncio.create_task(_records_loop())
 
 
 async def _prune_records(db, current: set, keys: set) -> int:
