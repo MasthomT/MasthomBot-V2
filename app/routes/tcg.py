@@ -234,7 +234,7 @@ async def api_me(identity: ViewerIdentity = Depends(require_viewer)):
     return {"boosters": await B.list_boosters(identity.user_id), "hidden": await B.hidden_cards(identity.user_id),
             "kinds": {k: v["name"] for k, v in B.KINDS.items()}, "live": await B._is_live(), "show_rarities": list(B.SHOW_RARITIES),
             "fusion": full["fusion"], "foil_hour": B.foil_hour_state(), "showcase": await B.showcase_ids(identity.user_id),
-            "showcase_max": B.SHOWCASE_MAX,
+            "showcase_max": B.SHOWCASE_MAX, "daily": await B.daily_state(identity.user_id), "buy": B.buy_info(full),
             "recycle": {"enabled": rc["enabled"], "values": rc["shards"], "shards": await B.get_shards(identity.user_id), "foil_mult": full["foil"]["mult"],
                         "shop": [{"cost": a, "kind": b, "name": B.KINDS[b]["name"]} for a, b in rc["shop"]]}}
 
@@ -346,6 +346,15 @@ async def api_recycle(copy_id: int, identity: ViewerIdentity = Depends(require_v
 async def api_recycle_all(identity: ViewerIdentity = Depends(require_viewer)):
     try:
         return await B.recycle_all(identity.user_id)
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.post("/api/tcg/daily")
+async def api_daily(identity: ViewerIdentity = Depends(require_viewer)):
+    """Booster gratuit du jour : un par jour et par viewer, remis à zéro à minuit (heure de Paris)."""
+    try:
+        return await B.claim_daily(identity.user_id, identity.login)
     except ValueError as e:
         _err(e)
 

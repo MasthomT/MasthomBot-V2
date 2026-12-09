@@ -12,7 +12,7 @@ import json
 import logging
 import random
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 
@@ -55,9 +55,12 @@ DEFAULT_CONFIG = {
     "podium": {"1": "premium", "2": "xl", "3": "booster"},
     "sub": {"t1": "xl", "t2": "premium", "t3": "deluxe"},
     "trophy": {"Standard": "booster", "Bronze": "booster", "Argent": "xl", "Or": "premium", "Platine": "deluxe", "Diamant": "ultimate"},
-    "gifts": [[1, "booster"], [5, "premium"], [10, "deluxe"], [20, "ultimate"]],      # [à partir de N subs offerts (en équivalent tier 1), booster]
-    "gift_weight": {"t1": 1, "t2": 2, "t3": 5},     # un sub offert tier 2 compte pour 2 subs tier 1, un tier 3 pour 5 (comme leur prix)
-    "bits": [[100, "booster"], [500, "xl"], [1000, "premium"], [5000, "deluxe"], [10000, "ultimate"]],
+    # [à partir de N, booster, combien] : le plus haut palier atteint. Subs offerts comptés en équivalent tier 1 (1 sub = ~5 €).
+    # Le nombre suit la quantité : palier 5 subs = 5 Premium → 7 subs = 7 Premium.
+    "gifts": [[1, "xl", 1], [5, "premium", 5], [20, "deluxe", 15]],
+    "gift_weight": {"t1": 1, "t2": 2, "t3": 5},
+    "daily": {"enabled": True, "kind": "booster"},  # booster gratuit à récupérer sur fel-x.icu, une fois par jour (minuit, heure de Paris)     # un sub offert tier 2 compte pour 2 subs tier 1, un tier 3 pour 5 (comme leur prix)
+    "bits": [[100, "booster", 1], [300, "xl", 1], [500, "premium", 1], [2500, "deluxe", 2], [5000, "deluxe", 5], [10000, "ultimate", 5]],
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
     "drop": {"enabled": True, "interval_min": 20, "window_sec": 60, "command": "droptcg"},
     "open_command": "ouvrir",
@@ -206,14 +209,16 @@ def clean_config(new: dict, current: dict) -> dict:
         cfg["podium"] = {p: kind(new["podium"].get(p)) for p in ("1", "2", "3")}
     if isinstance(new.get("sub"), dict):
         cfg["sub"] = {t: kind(new["sub"].get(t)) for t in ("t1", "t2", "t3")}
+    if isinstance(new.get("daily"), dict):
+        cfg["daily"] = {"enabled": bool(new["daily"].get("enabled")), "kind": kind(new["daily"].get("kind")) or "booster"}
     if isinstance(new.get("gift_weight"), dict):
         cfg["gift_weight"] = {t: max(1, min(50, int(new["gift_weight"].get(t) or 1))) for t in ("t1", "t2", "t3")}
     if isinstance(new.get("trophy"), dict):
         cfg["trophy"] = {t: kind(new["trophy"].get(t)) for t in TROPHY_TIERS}
     for key in ("gifts", "bits"):
         if isinstance(new.get(key), list):
-            tiers = [[max(1, int(a)), kind(b)] for a, b in new[key] if kind(b)]
-            cfg[key] = sorted({a: [a, b] for a, b in tiers}.values())
+            tiers = [[max(1, int(t[0])), kind(t[1]), max(1, min(50, int(t[2] if len(t) > 2 and t[2] else 1)))] for t in new[key] if len(t) >= 2 and kind(t[1])]
+            cfg[key] = sorted({t[0]: t for t in tiers}.values())
     if isinstance(new.get("raid"), dict):
         r = new["raid"]
         cfg["raid"] = {"enabled": bool(r.get("enabled")), "raider_card_per_viewer": bool(r.get("raider_card_per_viewer")),
@@ -716,12 +721,21 @@ async def history(limit: int = 100) -> list:
 
 # ─────────────────────────── gains ───────────────────────────
 def tier_kind(tiers: list, amount: int) -> str:
-    """[[seuil, booster], …] → le booster du plus haut seuil atteint ("" si aucun)."""
-    best = ""
-    for threshold, kind in sorted(tiers):
-        if amount >= threshold:
-            best = kind
-    return best
+    """[[seuil, booster(, nombre)], …] → le booster du plus haut seuil atteint ("" si aucun)."""
+    return tier_pick(tiers, amount)[0]
+
+
+def tier_pick(tiers: list, amount: int, cap: int = 50) -> tuple:
+    """[[seuil, booster, nombre], …] → (booster, nombre) selon le plus haut seuil atteint (("", 0) si aucun).
+    Le nombre suit la quantité : palier 5 subs = 5 Premium → 7 subs = 7 Premium (au plus `cap` boosters d'un coup)."""
+    best = None
+    for t in sorted(tiers, key=lambda t: t[0]):
+        if amount >= t[0]:
+            best = t
+    if not best:
+        return ("", 0)
+    per = int(best[2]) if len(best) > 2 and best[2] else 1
+    return (best[1], max(1, min(cap, amount * per // best[0])))
 
 
 async def on_podium(position: int, user_id: str, user_name: str, announce: bool = True) -> str:
@@ -895,20 +909,63 @@ async def cancel_god_pack(owner_id: str) -> int:
     return len(a) + len(b)
 
 
-async def _paid_booster(user_id: str, user_name: str, kind: str, source: str):
-    """Booster acheté avec un sub, des subs offerts ou des bits : petite chance que ce soit un God Pack."""
+async def _paid_booster(user_id: str, user_name: str, kind: str, source: str, count: int = 1):
+    """Boosters achetés avec un sub, des subs offerts ou des bits : chacun a une petite chance d'être un God Pack."""
     full = await get_config()
-    god = random.random() * 100 < float((full.get("god_pack") or {}).get("chance", 0.3))
-    won = kind
-    if god:
-        kind, source = "god", f"God Pack ({source})"
-    if await grant_booster(user_id, user_name, kind, source):
-        if god:
+    chance = float((full.get("god_pack") or {}).get("chance", 0.3))
+    count = max(1, int(count or 1))
+    gods = sum(1 for _ in range(count) if random.random() * 100 < chance)
+    normal = count - gods
+    if normal and await grant_booster(user_id, user_name, kind, source, normal):
+        await _say(f"🃏 @{user_name} +{normal} {KINDS[kind]['name']} pour le TCG Fel-X ! " + open_hint(full))
+    for _ in range(gods):
+        if await grant_booster(user_id, user_name, "god", f"God Pack ({source})"):
             logger.info(f"🌈 [TCG] GOD PACK pour {user_name} ({source})")
-            god_reveal(user_name, won)
+            god_reveal(user_name, kind)
             await _say(f"🌈✨ GOD PACK !!! @{user_name} décroche un God Pack : que des Mythiques… et peut-être une 1 of 1 ! " + open_hint(full))
-        else:
-            await _say(f"🃏 @{user_name} +1 {KINDS[kind]['name']} pour le TCG Fel-X ! " + open_hint(full))
+
+
+# ─────────────── booster gratuit du jour (fel-x.icu) ───────────────
+DAILY_SOURCE = "booster gratuit du jour"
+_daily_lock = asyncio.Lock()
+
+
+def _paris_midnight(days: int = 0) -> datetime:
+    return (datetime.now(PARIS) + timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+async def daily_state(owner_id: str) -> dict:
+    """Le viewer peut-il récupérer son booster gratuit aujourd'hui ? (remis à zéro à minuit, heure de Paris)"""
+    cfg = (await get_config())["daily"]
+    async with get_db_connection() as db:
+        got = await (await db.execute("SELECT 1 FROM tcg_boosters WHERE owner_id = $1 AND source = $2 AND created_at >= $3",
+                                      (str(owner_id), DAILY_SOURCE, _paris_midnight()))).fetchone()
+    return {"enabled": cfg["enabled"], "kind": cfg["kind"], "name": KINDS[cfg["kind"]]["name"], "available": cfg["enabled"] and not got,
+            "next_at": _paris_midnight(1).isoformat()}
+
+
+async def claim_daily(owner_id: str, login: str) -> dict:
+    owner_id = str(owner_id)
+    async with _daily_lock:                     # deux clics d'affilée ne donnent pas deux boosters
+        st = await daily_state(owner_id)
+        if not st["enabled"]:
+            raise ValueError("Le booster gratuit du jour n'est pas disponible en ce moment.")
+        if not st["available"]:
+            raise ValueError("Tu as déjà récupéré ton booster gratuit aujourd'hui : reviens demain, à partir de minuit !")
+        async with get_db_connection() as db:
+            row = await (await db.execute("SELECT owner_name FROM tcg_copies WHERE owner_id = $1 AND owner_name <> '' "
+                                          "UNION ALL SELECT owner_name FROM tcg_boosters WHERE owner_id = $1 AND owner_name <> '' LIMIT 1", (owner_id,))).fetchone()
+        await grant_booster(owner_id, (row["owner_name"] if row else "") or login or "?", st["kind"], DAILY_SOURCE)
+    return {**(await daily_state(owner_id)), "boosters": await list_boosters(owner_id)}
+
+
+def buy_info(cfg: dict) -> dict:
+    """Ce que rapportent les subs, les subs offerts et les bits (pour le bouton « Acheter un booster » du site)."""
+    name = lambda k: KINDS.get(k, {}).get("name", "")
+    return {"sub": [{"tier": t, "name": name(cfg["sub"].get(f"t{t}"))} for t in ("1", "2", "3") if cfg["sub"].get(f"t{t}")],
+            "gifts": [{"from": t[0], "name": name(t[1]), "count": int(t[2]) if len(t) > 2 else 1} for t in cfg["gifts"]],
+            "gift_weight": cfg.get("gift_weight") or {"t1": 1, "t2": 2, "t3": 5},
+            "bits": [{"from": t[0], "name": name(t[1]), "count": int(t[2]) if len(t) > 2 else 1} for t in cfg["bits"]]}
 
 
 async def on_sub(user_id: str, user_name: str, tier: str):
@@ -921,15 +978,15 @@ async def on_gift(user_id: str, user_name: str, count: int, tier: str = "1"):
     """Subs offerts : le booster dépend du nombre de subs ET de leur tier (un tier 3 compte pour 5 tier 1, par défaut)."""
     cfg = await get_config()
     weight = int((cfg.get("gift_weight") or {}).get(f"t{tier}", 1) or 1)
-    kind = tier_kind(cfg["gifts"], count * weight)
+    kind, n = tier_pick(cfg["gifts"], count * weight)
     if kind:
-        await _paid_booster(user_id, user_name, kind, f"{count} subs offerts" + (f" tier {tier}" if str(tier) != "1" else ""))
+        await _paid_booster(user_id, user_name, kind, f"{count} subs offerts" + (f" tier {tier}" if str(tier) != "1" else ""), n)
 
 
 async def on_bits(user_id: str, user_name: str, bits: int):
-    kind = tier_kind((await get_config())["bits"], bits)
+    kind, n = tier_pick((await get_config())["bits"], bits)
     if kind:
-        await _paid_booster(user_id, user_name, kind, f"{bits} bits")
+        await _paid_booster(user_id, user_name, kind, f"{bits} bits", n)
 
 
 _raid = {"until": 0.0, "raider": "", "cards": 3}
