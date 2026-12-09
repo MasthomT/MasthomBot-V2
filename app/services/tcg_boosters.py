@@ -13,6 +13,7 @@ import logging
 import random
 import time
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 
@@ -1299,6 +1300,51 @@ async def push_reward() -> dict:
 
 # ─────────────────────────── drops & ouvertures à l'écran ───────────────────────────
 overlay = {"drop": None, "opening": None, "queue": [], "seq": 0, "show": None, "shows": [], "god": None, "gods": []}
+
+# La file d'attente de l'écran (ouvertures, cartes montrées, God Packs) survit à un redémarrage du bot :
+# elle est recopiée dans ce fichier à chaque changement et rechargée au démarrage (si elle date de moins de 2 h).
+_OVERLAY_FILE = Path(__file__).resolve().parents[2] / "data" / "tcg_overlay_queue.json"
+_overlay_saved = ""
+
+
+def _save_overlay():
+    global _overlay_saved
+    try:
+        pending = [x for x in ([overlay["opening"]] if overlay["opening"] else []) + overlay["queue"]]
+        data = json.dumps({"seq": overlay["seq"], "queue": [{k: v for k, v in x.items() if k != "until"} for x in pending],
+                           "shows": overlay["shows"] + ([{k: v for k, v in overlay["show"].items() if k != "until"}] if overlay["show"] else []),
+                           "gods": ([{k: v for k, v in overlay["god"].items() if k != "until"}] if overlay["god"] else []) + overlay["gods"]},
+                          ensure_ascii=False, default=str)
+        if data == _overlay_saved:
+            return
+        _OVERLAY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _OVERLAY_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"saved_at": time.time(), **json.loads(data)}, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(_OVERLAY_FILE)
+        _overlay_saved = data
+    except Exception as e:
+        logger.error(f"❌ [TCG] Sauvegarde de la file de l'écran : {e}")
+
+
+def _load_overlay():
+    try:
+        d = json.loads(_OVERLAY_FILE.read_text(encoding="utf-8"))
+        if time.time() - float(d.get("saved_at", 0)) > 2 * 3600:
+            return
+        overlay["seq"] = max(overlay["seq"], int(d.get("seq", 0)))
+        overlay["queue"] = list(d.get("queue") or [])        # l'ouverture coupée par le redémarrage est rejouée en entier
+        overlay["shows"] = list(d.get("shows") or [])
+        overlay["gods"] = list(d.get("gods") or [])
+        n = len(overlay["queue"]) + len(overlay["shows"]) + len(overlay["gods"])
+        if n:
+            logger.info(f"🃏 [TCG] File de l'écran rechargée après redémarrage : {n} en attente")
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        logger.error(f"❌ [TCG] Rechargement de la file de l'écran : {e}")
+
+
+_load_overlay()
 GOD_SEC = 11          # révélation d'un God Pack à l'écran (le booster gagné se secoue puis devient un God Pack)
 
 
@@ -1318,6 +1364,7 @@ def god_reveal(owner: str, from_kind: str):
     overlay["seq"] += 1
     k = from_kind if from_kind in KINDS and from_kind != "god" else "booster"
     overlay["gods"].append({"id": overlay["seq"], "owner": owner, "from": {"kind": k, "name": KINDS[k]["name"]}})
+    _save_overlay()
 SHOW_RARITIES = ("rare", "epique", "legendaire", "mythique", "unique")   # cartes qu'un viewer peut montrer sur le stream
 SHOW_SEC = 10          # durée à l'écran
 SHOW_COOLDOWN = 60     # une carte par minute et par viewer
@@ -1495,6 +1542,7 @@ async def open_on_stream(user_id: str, display: str, booster_id: int | None = No
     res.pop("secret_from", None)
     overlay["seq"] += 1
     overlay["queue"].append({"id": overlay["seq"], **res})
+    _save_overlay()
 
 
 async def show_on_stream(user_id: str, copy_id: int) -> dict:
@@ -1518,6 +1566,7 @@ async def show_on_stream(user_id: str, copy_id: int) -> dict:
     _show_last[uid] = time.time()
     overlay["seq"] += 1
     overlay["shows"].append({"id": overlay["seq"], "owner": c["owner"], "card": c, "copy_id": c["copy_id"]})
+    _save_overlay()
     rname = T.RARITIES[T.RARITY_KEYS.index(c["rarity"])][1]
     await _say(f"✨ {c['owner']} montre sa carte {rname}{' BRILLANTE' if c.get('foil') else ''} « {c['title']} » à l'écran !")
     return {"position": len(overlay["shows"]) + (1 if overlay["opening"] or overlay["show"] else 0)}
@@ -1548,6 +1597,7 @@ def overlay_state() -> dict:
         overlay["show"] = sh = None
     if not sh and not op and overlay["shows"]:   # une carte montrée attend la fin d'une ouverture de booster
         overlay["show"] = sh = {**overlay["shows"].pop(0), "until": now + SHOW_SEC}
+    _save_overlay()
     drop = None
     if d:   # la carte reste face cachée à l'écran tant qu'elle n'est pas gagnée (seule sa rareté se voit)
         drop = {"id": d["id"], "rarity": d["card"]["rarity"], "left": max(0, round(d["until"] - now)), "winner": d["winner"], "command": d.get("command", "DropTCG"),
