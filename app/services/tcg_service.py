@@ -431,6 +431,83 @@ async def _record_rows(categories: list) -> list:
     return out
 
 
+def _record_card(r: dict, holders: dict, channel_name: str, me: dict) -> dict:
+    k = f"{r['key']}-{r['value']}"
+    raw_who = "" if str(r.get("who") or "") in ("", "None") else str(r["who"])
+    u = holders.get(raw_who.lower()) or {}
+    who = u.get("display_name") or raw_who
+    when = fr_date(r["at"]) if r.get("at") else ""
+    sub = " · ".join(x for x in (who, when or r.get("game", "")) if x)
+    return dict(
+        type="record", ref=k, key=r["key"], title=r["title"], subtitle=sub or channel_name,
+        image=r.get("box") or u.get("offline_image_url") or u.get("profile_image_url", "") or me.get("offline_image_url", ""),
+        avatar=u.get("profile_image_url", ""), info=[["Record", r["label"]], ["Le", when or "—"]],
+        flavor=(f"{r['label']} : le record de {channel_name}" + (f", signé {who}" if who else "") + (f" le {when}" if when else "")
+                + (f" sur {r['game']}" if r.get("game") else "") + ".\nÀ battre !"),
+        rarity=r["rarity"], score=r["value"], attack=power(.85, r["rarity"], k + "a"), defense=power(.75, r["rarity"], k + "d"))
+
+
+async def _apply_records(db, rec_cards: list) -> int:
+    """Records battus : les cartes déjà existantes de ce record (publiées ou non) prennent le nouveau chiffre, le nouveau détenteur
+    et la nouvelle date. La rareté, l'attaque et la défense ne bougent pas (pas d'effet sur les trophées). Un record sans carte → brouillon."""
+    n = 0
+    for c in rec_cards:
+        rows = [dict(r) for r in await (await db.execute(
+            "SELECT id, ref, edited, image, avatar, info, score, title, subtitle, flavor FROM tcg_cards "
+            "WHERE type = 'record' AND split_part(ref, '-', 1) = $1 ORDER BY id DESC", (c["key"],))).fetchall()]
+        if not rows:
+            await _upsert(db, c)
+            continue
+        info = json.dumps(c["info"], ensure_ascii=False)
+        taken = any(r["ref"] == c["ref"] for r in rows)
+        for i, r in enumerate(rows):
+            new = {"ref": c["ref"] if (i == 0 and not taken) else r["ref"],     # (type, ref) est unique : la plus récente porte le nouveau ref
+                   "image": c["image"] or r["image"], "avatar": c["avatar"], "info": info, "score": float(c["score"])}
+            if not r["edited"]:                                                # textes retouchés à la main : on n'y touche pas
+                new.update(title=c["title"], subtitle=c["subtitle"], flavor=c["flavor"])
+            diff = {k: v for k, v in new.items() if r.get(k) != v}
+            if not diff:
+                continue
+            ks = list(diff)
+            await db.execute(f"UPDATE tcg_cards SET {', '.join(f'{k} = ${j + 1}' for j, k in enumerate(ks))} WHERE id = ${len(ks) + 1}",
+                             tuple(diff[k] for k in ks) + (r["id"],))
+            n += 1
+    return n
+
+
+_records_task = None
+
+
+async def refresh_records(delay: float = 0) -> int:
+    """Met à jour les cartes Record juste après un raid, des bits, des subs offerts ou un Hype Train (sans attendre la synchro des 6 h).
+    Le record de viewers, lui, suit la synchro complète."""
+    if delay:
+        await asyncio.sleep(delay)
+    try:
+        records = [r for r in await _record_rows([]) if r["key"] != "viewers"]
+        bid = settings.TWITCH_BROADCASTER_ID
+        async with aiohttp.ClientSession() as s:
+            me = (await _users(s, [bid])).get(bid) or {}
+            holders = await _users_by_login(s, [r["who"] for r in records if r.get("who")])
+        rec_cards = [_record_card(r, holders, me.get("display_name") or "Masthom", me) for r in records]
+        async with get_db_connection() as db:
+            n = await _apply_records(db, rec_cards)
+        if n:
+            logger.info(f"🏆 [TCG] Cartes Record mises à jour : {n}")
+        return n
+    except Exception as e:
+        logger.error(f"❌ [TCG] Mise à jour des records : {e}")
+        return 0
+
+
+def schedule_records_refresh():
+    """Appelé à chaque raid / bits / subs offerts / Hype Train : une seule mise à jour groupée 30 s plus tard."""
+    global _records_task
+    if _records_task and not _records_task.done():
+        return
+    _records_task = asyncio.create_task(refresh_records(30))
+
+
 async def _prune_records(db, current: set, keys: set) -> int:
     """Un record battu : l'ancienne carte encore en brouillon (jamais publiée) disparaît. Les publiées restent, en souvenir."""
     cur = await db.execute("SELECT id, ref FROM tcg_cards WHERE type = 'record' AND status = 'draft' AND ref IS NOT NULL "
@@ -969,27 +1046,12 @@ async def sync_all() -> dict:
                 flavor=(c["text"][:180] or f"Tape !{k} dans le t'chat pendant le live."),
                 rarity=r, score=cu[k], attack=power(pc2[k], r, k + "a"), defense=power(1 - pc2[k] * .5, r, k + "d")))
 
-        # ── Records de la chaîne : un nouveau record = une nouvelle carte (l'ancienne publiée reste en souvenir) ──
+        # ── Records de la chaîne : la carte du record se met à jour quand il est battu (même publiée) ──
         records = await _record_rows(cats if categories else [])
-        holders = {}
         async with aiohttp.ClientSession() as s2:
             holders = await _users_by_login(s2, [r["who"] for r in records if r.get("who")])
-        rec_refs = set()
-        for i, r in enumerate(records):
-            k = f"{r['key']}-{r['value']}"
-            rec_refs.add(k)
-            raw_who = "" if str(r.get("who") or "") in ("", "None") else str(r["who"])
-            u = holders.get(raw_who.lower()) or {}
-            who = u.get("display_name") or raw_who
-            when = fr_date(r["at"]) if r.get("at") else ""
-            sub = " · ".join(x for x in (who, when or r.get("game", "")) if x)
-            cards.append(dict(
-                type="record", ref=k, title=r["title"], subtitle=sub or channel_name,
-                image=r.get("box") or u.get("offline_image_url") or u.get("profile_image_url", "") or me.get("offline_image_url", ""),
-                avatar=u.get("profile_image_url", ""), info=[["Record", r["label"]], ["Le", when or "—"]],
-                flavor=(f"{r['label']} : le record de {channel_name}" + (f", signé {who}" if who else "") + (f" le {when}" if when else "")
-                        + (f" sur {r['game']}" if r.get("game") else "") + ".\nÀ battre !"),
-                rarity=r["rarity"], score=r["value"], attack=power(.85, r["rarity"], k + "a"), defense=power(.75, r["rarity"], k + "d")))
+        rec_cards = [_record_card(r, holders, channel_name, me) for r in records]
+        rec_refs = {c["ref"] for c in rec_cards}
 
         # ── Viewers : followers qui ont déjà parlé ──
         cards += viewer_cards
@@ -1036,6 +1098,7 @@ async def sync_all() -> dict:
                 fix(c)
             for c in cards + fa:
                 counts[await _upsert(db, c)] += 1
+            counts["records_updated"] = await _apply_records(db, rec_cards)
             counts["fullart"] = len(fa)
             counts["removed"] = await _prune_viewers(db, {c["ref"] for c in viewer_cards})
             counts["records_pruned"] = await _prune_records(db, rec_refs, {r["key"] for r in records})

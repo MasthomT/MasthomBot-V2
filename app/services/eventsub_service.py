@@ -96,6 +96,12 @@ async def log_stream_event(event_type, username, details):
                 (event_type, username, str(details))
             )
         logger.info(f"🎉 [EVENT enregistré] {clean_username} -> {event_type.upper()}")
+        if event_type in ("raid", "cheer", "subgift", "hype_train"):     # record battu ? la carte Record se met à jour
+            try:
+                from app.services import tcg_service
+                tcg_service.schedule_records_refresh()
+            except Exception as e:
+                logger.error(f"❌ [TCG] records : {e}")
     except Exception as e:
         logger.error(f"❌ [DB EVENT ERROR] : {e}")
 
