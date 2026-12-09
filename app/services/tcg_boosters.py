@@ -59,7 +59,7 @@ DEFAULT_CONFIG = {
     # Le nombre suit la quantité : palier 5 subs = 5 Premium → 7 subs = 7 Premium.
     "gifts": [[1, "xl", 1], [5, "premium", 5], [20, "deluxe", 15]],
     "gift_weight": {"t1": 1, "t2": 2, "t3": 5},
-    "daily": {"enabled": True, "kind": "booster"},  # booster gratuit à récupérer sur fel-x.icu, une fois par jour (minuit, heure de Paris)     # un sub offert tier 2 compte pour 2 subs tier 1, un tier 3 pour 5 (comme leur prix)
+    "daily": {"enabled": True, "kind": "booster", "hour": 10},  # booster gratuit sur fel-x.icu, un par jour, remis à zéro à `hour` h (heure de Paris)     # un sub offert tier 2 compte pour 2 subs tier 1, un tier 3 pour 5 (comme leur prix)
     "bits": [[100, "booster", 1], [300, "xl", 1], [500, "premium", 1], [2500, "deluxe", 2], [5000, "deluxe", 5], [10000, "ultimate", 5]],
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
     "drop": {"enabled": True, "interval_min": 20, "window_sec": 60, "command": "droptcg"},
@@ -210,7 +210,8 @@ def clean_config(new: dict, current: dict) -> dict:
     if isinstance(new.get("sub"), dict):
         cfg["sub"] = {t: kind(new["sub"].get(t)) for t in ("t1", "t2", "t3")}
     if isinstance(new.get("daily"), dict):
-        cfg["daily"] = {"enabled": bool(new["daily"].get("enabled")), "kind": kind(new["daily"].get("kind")) or "booster"}
+        cfg["daily"] = {"enabled": bool(new["daily"].get("enabled")), "kind": kind(new["daily"].get("kind")) or "booster",
+                        "hour": max(0, min(23, int(new["daily"].get("hour") if new["daily"].get("hour") not in (None, "") else 10)))}
     if isinstance(new.get("gift_weight"), dict):
         cfg["gift_weight"] = {t: max(1, min(50, int(new["gift_weight"].get(t) or 1))) for t in ("t1", "t2", "t3")}
     if isinstance(new.get("trophy"), dict):
@@ -930,18 +931,25 @@ DAILY_SOURCE = "booster gratuit du jour"
 _daily_lock = asyncio.Lock()
 
 
-def _paris_midnight(days: int = 0) -> datetime:
-    return (datetime.now(PARIS) + timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+def _daily_window(hour: int) -> tuple:
+    """Début de la « journée » du booster gratuit (le dernier passage à `hour` h, heure de Paris) et le prochain."""
+    now = datetime.now(PARIS)
+    start = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+    if now < start:
+        start -= timedelta(days=1)
+    return start, start + timedelta(days=1)
 
 
 async def daily_state(owner_id: str) -> dict:
-    """Le viewer peut-il récupérer son booster gratuit aujourd'hui ? (remis à zéro à minuit, heure de Paris)"""
+    """Le viewer peut-il récupérer son booster gratuit ? Un par jour, remis à zéro à `hour` h (10 h par défaut, heure de Paris)."""
     cfg = (await get_config())["daily"]
+    hour = int(cfg.get("hour", 10))
+    start, nxt = _daily_window(hour)
     async with get_db_connection() as db:
         got = await (await db.execute("SELECT 1 FROM tcg_boosters WHERE owner_id = $1 AND source = $2 AND created_at >= $3",
-                                      (str(owner_id), DAILY_SOURCE, _paris_midnight()))).fetchone()
+                                      (str(owner_id), DAILY_SOURCE, start))).fetchone()
     return {"enabled": cfg["enabled"], "kind": cfg["kind"], "name": KINDS[cfg["kind"]]["name"], "available": cfg["enabled"] and not got,
-            "next_at": _paris_midnight(1).isoformat()}
+            "next_at": nxt.isoformat(), "hour": hour}
 
 
 async def claim_daily(owner_id: str, login: str) -> dict:
@@ -951,7 +959,7 @@ async def claim_daily(owner_id: str, login: str) -> dict:
         if not st["enabled"]:
             raise ValueError("Le booster gratuit du jour n'est pas disponible en ce moment.")
         if not st["available"]:
-            raise ValueError("Tu as déjà récupéré ton booster gratuit aujourd'hui : reviens demain, à partir de minuit !")
+            raise ValueError(f"Tu as déjà récupéré ton booster gratuit : le prochain arrive à {st['hour']} h !")
         async with get_db_connection() as db:
             row = await (await db.execute("SELECT owner_name FROM tcg_copies WHERE owner_id = $1 AND owner_name <> '' "
                                           "UNION ALL SELECT owner_name FROM tcg_boosters WHERE owner_id = $1 AND owner_name <> '' LIMIT 1", (owner_id,))).fetchone()

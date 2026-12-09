@@ -162,9 +162,10 @@
                         <div><label class="lbl">Tier 2</label><select class="inp kind none" data-c="sub.t2"></select></div>
                         <div><label class="lbl">Tier 3</label><select class="inp kind none" data-c="sub.t3"></select></div>
                     </div>
-                    <div class="grid grid-cols-2 gap-3 items-end">
-                        <label class="flex items-center gap-2 text-sm font-bold" title="Bouton « Booster gratuit du jour » sur fel-x.icu/boosters : un par jour et par viewer, remis à zéro à minuit (heure de Paris)."><input type="checkbox" data-c="daily.enabled"> Booster gratuit du jour sur fel-x.icu</label>
+                    <div class="grid grid-cols-3 gap-3 items-end">
+                        <label class="flex items-center gap-2 text-sm font-bold" title="Bouton « Booster gratuit du jour » sur fel-x.icu/boosters : un par jour et par viewer, avec un décompte jusqu'au prochain."><input type="checkbox" data-c="daily.enabled"> Booster gratuit du jour sur fel-x.icu</label>
                         <div><label class="lbl">Booster offert chaque jour</label><select class="inp kind" data-c="daily.kind"></select></div>
+                        <div><label class="lbl">Disponible chaque jour à (h, Paris)</label><input class="inp" type="number" min="0" max="23" data-c="daily.hour"></div>
                     </div>
                     <div>
                         <label class="lbl">Trophée gagné (booster selon le palier)</label>
