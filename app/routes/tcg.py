@@ -350,6 +350,15 @@ async def api_recycle_all(identity: ViewerIdentity = Depends(require_viewer)):
         _err(e)
 
 
+@public_router.get("/api/tcg/pending")
+async def api_pending(identity: ViewerIdentity = Depends(require_viewer)):
+    """Pastille du menu de fel-x.icu : nombre de boosters pas encore ouverts (et si le booster gratuit du jour attend)."""
+    from app.core.database import get_db_connection
+    async with get_db_connection() as db:
+        row = await (await db.execute("SELECT count(*) AS n FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL", (str(identity.user_id),))).fetchone()
+    return {"boosters": int(row["n"]), "daily": (await B.daily_state(identity.user_id))["available"]}
+
+
 @public_router.post("/api/tcg/daily")
 async def api_daily(identity: ViewerIdentity = Depends(require_viewer)):
     """Booster gratuit du jour : un par jour et par viewer, remis à zéro à minuit (heure de Paris)."""
