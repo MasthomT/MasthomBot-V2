@@ -337,7 +337,7 @@ async def eventsub_routine():
                                     await log_stream_event("subgift", user_name, {"count": count, "tier": tier, "xp": total_xp})
                                     try:
                                         from app.services import tcg_boosters
-                                        await tcg_boosters.on_gift(user_id, user_name, count)
+                                        await tcg_boosters.on_gift(user_id, user_name, count, tier)
                                     except Exception as e:
                                         logger.error(f"❌ [TCG] Booster des subs offerts : {e}")
 

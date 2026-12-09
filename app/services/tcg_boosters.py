@@ -55,7 +55,8 @@ DEFAULT_CONFIG = {
     "podium": {"1": "premium", "2": "xl", "3": "booster"},
     "sub": {"t1": "xl", "t2": "premium", "t3": "deluxe"},
     "trophy": {"Standard": "booster", "Bronze": "booster", "Argent": "xl", "Or": "premium", "Platine": "deluxe", "Diamant": "ultimate"},
-    "gifts": [[1, "booster"], [5, "premium"], [10, "deluxe"], [20, "ultimate"]],      # [à partir de N subs offerts, booster]
+    "gifts": [[1, "booster"], [5, "premium"], [10, "deluxe"], [20, "ultimate"]],      # [à partir de N subs offerts (en équivalent tier 1), booster]
+    "gift_weight": {"t1": 1, "t2": 2, "t3": 5},     # un sub offert tier 2 compte pour 2 subs tier 1, un tier 3 pour 5 (comme leur prix)
     "bits": [[100, "booster"], [500, "xl"], [1000, "premium"], [5000, "deluxe"], [10000, "ultimate"]],
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
     "drop": {"enabled": True, "interval_min": 20, "window_sec": 60, "command": "droptcg"},
@@ -205,6 +206,8 @@ def clean_config(new: dict, current: dict) -> dict:
         cfg["podium"] = {p: kind(new["podium"].get(p)) for p in ("1", "2", "3")}
     if isinstance(new.get("sub"), dict):
         cfg["sub"] = {t: kind(new["sub"].get(t)) for t in ("t1", "t2", "t3")}
+    if isinstance(new.get("gift_weight"), dict):
+        cfg["gift_weight"] = {t: max(1, min(50, int(new["gift_weight"].get(t) or 1))) for t in ("t1", "t2", "t3")}
     if isinstance(new.get("trophy"), dict):
         cfg["trophy"] = {t: kind(new["trophy"].get(t)) for t in TROPHY_TIERS}
     for key in ("gifts", "bits"):
@@ -914,10 +917,13 @@ async def on_sub(user_id: str, user_name: str, tier: str):
         await _paid_booster(user_id, user_name, kind, f"sub tier {tier}")
 
 
-async def on_gift(user_id: str, user_name: str, count: int):
-    kind = tier_kind((await get_config())["gifts"], count)
+async def on_gift(user_id: str, user_name: str, count: int, tier: str = "1"):
+    """Subs offerts : le booster dépend du nombre de subs ET de leur tier (un tier 3 compte pour 5 tier 1, par défaut)."""
+    cfg = await get_config()
+    weight = int((cfg.get("gift_weight") or {}).get(f"t{tier}", 1) or 1)
+    kind = tier_kind(cfg["gifts"], count * weight)
     if kind:
-        await _paid_booster(user_id, user_name, kind, f"{count} subs offerts")
+        await _paid_booster(user_id, user_name, kind, f"{count} subs offerts" + (f" tier {tier}" if str(tier) != "1" else ""))
 
 
 async def on_bits(user_id: str, user_name: str, bits: int):

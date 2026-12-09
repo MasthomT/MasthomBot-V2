@@ -196,7 +196,13 @@
                         <div><label class="lbl">Doubles fondus pour une carte un cran plus rare</label><input type="number" min="2" max="20" class="inp" data-c="fusion.count"></div>
                     </div>
                     <div class="grid grid-cols-2 gap-4 pt-2">
-                        <div><label class="lbl">Subs offerts (à partir de…)</label><div id="tiers-gifts" class="space-y-2"></div></div>
+                        <div><label class="lbl">Subs offerts (à partir de…, en équivalent tier 1)</label><div id="tiers-gifts" class="space-y-2"></div>
+                            <div class="grid grid-cols-3 gap-2 mt-2" title="Combien de subs tier 1 vaut un sub offert de chaque tier. Ex. : 2 subs tier 3 offerts × 5 = 10 → le booster du palier 10.">
+                                <div><label class="lbl">1 tier 1 =</label><input type="number" min="1" max="50" class="inp" data-c="gift_weight.t1"></div>
+                                <div><label class="lbl">1 tier 2 =</label><input type="number" min="1" max="50" class="inp" data-c="gift_weight.t2"></div>
+                                <div><label class="lbl">1 tier 3 =</label><input type="number" min="1" max="50" class="inp" data-c="gift_weight.t3"></div>
+                            </div>
+                            <p class="text-[11px] text-slate-500 mt-1">Le nombre de subs offerts est multiplié selon leur tier, puis comparé aux paliers. Ex. : 2 subs tier 3 = 10 → booster du palier 10.</p></div>
                         <div><label class="lbl">Bits (à partir de…)</label><div id="tiers-bits" class="space-y-2"></div></div>
                     </div>
                 </div>
