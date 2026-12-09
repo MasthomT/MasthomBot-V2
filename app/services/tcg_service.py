@@ -36,7 +36,7 @@ RARITIES = [
 ]
 RARITY_KEYS = [r[0] for r in RARITIES]
 COPIES = {r[0]: r[2] for r in RARITIES}
-TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "emote", "commande", "record", "felix", "champion", "citation", "moment"]
+TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "emote", "commande", "record", "felix", "masthou", "champion", "citation", "moment"]
 PEOPLE = ("viewer", "moderateur")   # cartes d'une personne du t'chat (un modo a une carte Modérateur)
 STATUSES = ["draft", "published", "proposed", "rejected", "retired"]
 # Part des cartes d'un type (du meilleur au moins bon) pour chaque rareté calculée.
@@ -255,11 +255,12 @@ async def _command_rows() -> list:
     return out
 
 
-# Classeur : une série par type (les Streamers partenaires à part de Masthou, les Full Art ensemble).
+# Classeur : une série par type (les Streamers partenaires à part de Masthou, la série Masthou avec ses cartes Streamer, les Full Art ensemble).
 SERIES = {"viewer": "Viewers", "moderateur": "Modérateurs", "clip": "Clips", "clipper": "Clippers", "categorie": "Catégories",
           "streamer": "Masthou", "partenaire": "Streamers partenaires", "emote": "Emotes", "commande": "Commandes",
           "record": "Records", "felix": "Félix", "champion": "Champions", "citation": "Citations", "moment": "Moments", "fullart": "Full Art"}
 SERIES_SQL = ("(CASE WHEN c.variant = 'fullart' THEN 'fullart' WHEN c.type = 'streamer' AND c.ref LIKE 'partner-%' THEN 'partenaire' "
+              "WHEN c.type = 'masthou' THEN 'streamer' "
               "ELSE c.type END)")
 
 
@@ -993,11 +994,11 @@ async def sync_all() -> dict:
         # ── Viewers : followers qui ont déjà parlé ──
         cards += viewer_cards
 
-        # ── Streamer : la carte signature, en 3 versions ──
+        # ── Masthou : la carte signature du streamer, en plusieurs versions (catégorie Masthou) ──
         years = max(1, (now - created).days // 365)
         for r, atk, dfn in (("epique", 820, 760), ("legendaire", 905, 870), ("mythique", 950, 935), ("unique", 999, 999)):
             cards.append(dict(
-                type="streamer", ref=f"streamer-{r}", title=channel_name, subtitle="Streamer · la carte signature",
+                type="masthou", ref=f"streamer-{r}", title=channel_name, subtitle="Streamer · la carte signature",
                 image=me.get("offline_image_url") or me.get("profile_image_url", ""), avatar=me.get("profile_image_url", ""),
                 info=[["Followers", fmt_int(followers)], ["Clips", fmt_int(len(clips))]],
                 flavor=f"Sur Twitch depuis le {fr_date(created)} ({years} an{'s' if years > 1 else ''}).\nAccompagné de Félix, le chat noir aux yeux verts.",
@@ -1303,8 +1304,8 @@ QUOTA_STEPS = ("mythique", "legendaire", "epique")
 RARITY_CAP = {"viewer": "epique"}
 
 
-# raretés permises par type, y compris à la main dans l'admin : la série Félix va d'Épique à Mythique
-RARITY_RANGE = {"felix": ("epique", "mythique")}
+# raretés permises par type, y compris à la main dans l'admin : la série Félix va d'Épique à Mythique, la série Masthou d'Épique à 1 of 1
+RARITY_RANGE = {"felix": ("epique", "mythique"), "masthou": ("epique", "unique")}
 
 
 def in_range(type_: str, rarity: str) -> str:

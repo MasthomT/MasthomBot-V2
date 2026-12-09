@@ -294,8 +294,8 @@ async def _pool(db) -> dict:
 
 
 def card_weight(type_: str, ref) -> float:
-    """Les cartes de Masthou (Streamer « streamer-… ») : une vraie trouvaille, 4 fois moins fréquentes qu'une autre carte."""
-    return 0.25 if type_ == "streamer" and str(ref or "").startswith("streamer-") else 1.0
+    """Les cartes signature de Masthou (« streamer-… ») : une vraie trouvaille, 4 fois moins fréquentes qu'une autre carte."""
+    return 0.25 if type_ in ("masthou", "streamer") and str(ref or "").startswith("streamer-") else 1.0
 
 
 def _take(pool: dict, rarity: str, rng=random, used_types: set | None = None):

@@ -56,7 +56,7 @@
 .tcg.t-viewer { --t: #45d6c8; } .tcg.t-moderateur { --t: #3ee08a; } .tcg.t-clip { --t: #ff5a76; }
 .tcg.t-clipper { --t: #ffa24a; } .tcg.t-categorie { --t: #9b8cff; } .tcg.t-streamer { --t: #ffd25a; } .tcg.t-moment { --t: #ff7ad9; }
 .tcg.t-emote { --t: #b6f04a; } .tcg.t-commande { --t: #38c8ff; }
-.tcg.t-record { --t: #ffe14d; } .tcg.t-felix { --t: #8dff6a; } .tcg.t-champion { --t: #ffcf4d; }
+.tcg.t-record { --t: #ffe14d; } .tcg.t-felix { --t: #8dff6a; } .tcg.t-masthou { --t: #eef1f7; } .tcg.t-champion { --t: #ffcf4d; }
 .tcg .tcg-type { display: inline-flex; align-items: center; gap: .4em; color: #0b0d16; background: var(--t, var(--c)); box-shadow: 0 0 .6em color-mix(in srgb, var(--t, var(--c)) 45%, transparent); }
 .tcg .tcg-type svg { width: 1.15em; height: 1.15em; }
 .tcg-in::after { content: ''; position: absolute; left: 0; top: 12%; bottom: 12%; width: calc(var(--w) * .011); border-radius: 0 9px 9px 0;
