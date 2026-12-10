@@ -2,7 +2,7 @@
 
 Chaque case donne un booster, des éclats ou une carte précise (choisie dans l'admin). Aucune chance de God Pack :
 les boosters du calendrier sont de vrais boosters normaux. Les cases passées restent rattrapables jusqu'au `until` décembre.
-Ouvrir les 24 cases donne un bonus « Calendrier complet » (et compte pour le trophée `tcg_advent_days`).
+Les cases ouvertes comptent pour le trophée « Calendrier complet » (`tcg_advent_days`).
 """
 import asyncio
 import json
@@ -42,7 +42,7 @@ def _default_days() -> list:
 
 
 DEFAULT = {"enabled": True, "year": 2026, "hour": 10, "until": 26, "catch_up": True, "shuffle": True,
-           "complete": {"kind": "deluxe", "count": 1}, "days": _default_days()}
+           "complete": {"kind": "", "count": 1}, "days": _default_days()}     # plus de bonus 24/24 (retiré à la demande)
 
 
 async def ensure_tables():

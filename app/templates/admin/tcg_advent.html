@@ -38,17 +38,13 @@
 
         <div id="stats" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6"></div>
 
-        <div class="panel rounded-2xl p-4 mb-6 grid grid-cols-2 md:grid-cols-7 gap-3 items-end">
+        <div class="panel rounded-2xl p-4 mb-6 grid grid-cols-2 md:grid-cols-6 gap-3 items-end">
             <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" id="enabled"> Calendrier actif</label>
             <label class="flex items-center gap-2 text-sm font-bold" title="Les cadeaux 1 à 23 sont répartis dans un ordre différent pour chaque viewer (le 24 reste le même pour tous)"><input type="checkbox" id="shuffle"> Cases mélangées par viewer</label>
             <label class="flex items-center gap-2 text-sm font-bold" title="Les cases des jours passés peuvent encore être ouvertes (sinon : seulement la case du jour)"><input type="checkbox" id="catch_up"> Cases passées rattrapables</label>
             <div><label class="lbl">Année</label><input class="inp" type="number" id="year" min="2025" max="2100"></div>
             <div><label class="lbl">Ouverture chaque jour à (h)</label><input class="inp" type="number" id="hour" min="0" max="23"></div>
             <div><label class="lbl">Ouvrable jusqu'au (décembre)</label><input class="inp" type="number" id="until" min="24" max="31"></div>
-            <div class="flex gap-2">
-                <div class="flex-1"><label class="lbl">Bonus 24/24</label><select class="inp kind" id="cKind"><option value="">Aucun</option></select></div>
-                <div class="w-16"><label class="lbl">Nb</label><input class="inp" type="number" id="cCount" min="1" max="20"></div>
-            </div>
         </div>
 
         <p class="text-xs text-slate-400 mb-3"><b>Cases mélangées</b> : les 23 premiers cadeaux ci-dessous sont répartis au hasard dans les cases 1 à 23, dans un ordre différent pour chaque viewer (le doigt d'honneur ou une carte exclusive ne tombent donc pas le même jour pour tout le monde) ; le 24 décembre reste le gros cadeau pour tous. Type <b>Carte</b> : entre l'identifiant d'une carte <b>publiée</b> (visible dans l'éditeur de la carte). Tant qu'aucune carte n'est choisie, ou si elle n'a plus d'exemplaire libre, la case donne le booster indiqué à la place. Type <b>🖕 Doigt d'honneur</b> : pour rire, la case ne donne rien, juste un doigt d'honneur en plein écran (« Tu l'as sans doute mérité »).</p>
@@ -68,7 +64,6 @@ function render(data) {
         .map(([l, v]) => `<div class="panel rounded-xl p-3"><span class="lbl">${l}</span><div class="text-2xl font-black text-white">${v}</div></div>`).join('');
     $('enabled').checked = cfg.enabled; $('catch_up').checked = cfg.catch_up; $('shuffle').checked = cfg.shuffle !== false;
     $('year').value = cfg.year; $('hour').value = cfg.hour; $('until').value = cfg.until;
-    $('cKind').innerHTML = '<option value="">Aucun</option>' + kindOpts(cfg.complete.kind); $('cCount').value = cfg.complete.count;
     $('days').innerHTML = cfg.days.map((d, i) => `
         <div class="day ${i === 23 ? 'big' : ''}" data-i="${i}">
             <div class="flex items-center justify-between mb-2">
@@ -99,7 +94,7 @@ function sync(el) {
 function read() {
     return {
         enabled: $('enabled').checked, catch_up: $('catch_up').checked, shuffle: $('shuffle').checked, year: +$('year').value, hour: +$('hour').value, until: +$('until').value,
-        complete: { kind: $('cKind').value, count: +$('cCount').value || 1 },
+        complete: { kind: '', count: 1 },
         days: [...document.querySelectorAll('.day')].map(el => ({
             type: el.querySelector('.t').value, kind: el.querySelector('.k').value, count: +el.querySelector('.c').value || 1,
             card_id: +el.querySelector('.cid').value || 0 })),
