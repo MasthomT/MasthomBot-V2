@@ -23,6 +23,7 @@ TCG_CONDITIONS = {
     "tcg_epiques": f"SELECT cp.owner_id FROM tcg_copies cp JOIN tcg_cards c ON c.id = cp.card_id WHERE {_SHOWN} AND c.rarity IN ('epique', 'legendaire', 'mythique', 'unique') GROUP BY cp.owner_id HAVING COUNT(*) >= $2",
     "tcg_legendaires": f"SELECT cp.owner_id FROM tcg_copies cp JOIN tcg_cards c ON c.id = cp.card_id WHERE {_SHOWN} AND c.rarity IN ('legendaire', 'mythique', 'unique') GROUP BY cp.owner_id HAVING COUNT(*) >= $2",
     "tcg_series": "SELECT owner_id FROM tcg_series_done GROUP BY owner_id HAVING COUNT(*) >= $2",
+    "tcg_advent_days": "SELECT owner_id FROM tcg_advent_claims GROUP BY owner_id, year HAVING COUNT(*) >= $2",
     "tcg_uniques": f"SELECT cp.owner_id FROM tcg_copies cp JOIN tcg_cards c ON c.id = cp.card_id WHERE {_SHOWN} AND c.rarity = 'unique' GROUP BY cp.owner_id HAVING COUNT(*) >= $2",
 }
 

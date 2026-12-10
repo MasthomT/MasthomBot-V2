@@ -350,13 +350,59 @@ async def api_recycle_all(identity: ViewerIdentity = Depends(require_viewer)):
         _err(e)
 
 
+# ─────────────── calendrier de l'Avent (fel-x.icu/avent) ───────────────
+@public_router.get("/api/tcg/advent")
+async def api_advent(identity: ViewerIdentity = Depends(require_viewer)):
+    from app.services import tcg_advent as A
+    return await A.state(identity.user_id)
+
+
+class AdventClaim(BaseModel):
+    day: int
+
+
+@public_router.post("/api/tcg/advent/claim")
+async def api_advent_claim(body: AdventClaim, identity: ViewerIdentity = Depends(require_viewer)):
+    from app.services import tcg_advent as A
+    try:
+        res = await A.claim(identity.user_id, identity.login, body.day)
+    except ValueError as e:
+        _err(e)
+    if res.get("card"):
+        res["card"] = _public(res["card"], ("serial", "owner", "copy_id", "foil"))
+    return res
+
+
+@admin_router.get("/admin/tcg/avent", response_class=HTMLResponse)
+async def admin_advent_page(request: Request):
+    return templates.TemplateResponse(request=request, name="admin/tcg_advent.html")
+
+
+@admin_router.get("/admin/api/tcg/advent")
+async def admin_advent():
+    from app.services import tcg_advent as A
+    return {"config": await A.get_config(), "stats": await A.admin_stats(), "kinds": {k: v["name"] for k, v in B.KINDS.items() if k != "god"}}
+
+
+@admin_router.post("/admin/api/tcg/advent")
+async def admin_advent_save(request: Request):
+    from app.services import tcg_advent as A
+    await A.save_config(await request.json())
+    return await admin_advent()
+
+
 @public_router.get("/api/tcg/pending")
 async def api_pending(identity: ViewerIdentity = Depends(require_viewer)):
     """Pastille du menu de fel-x.icu : nombre de boosters pas encore ouverts (et si le booster gratuit du jour attend)."""
     from app.core.database import get_db_connection
     async with get_db_connection() as db:
         row = await (await db.execute("SELECT count(*) AS n FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL", (str(identity.user_id),))).fetchone()
-    return {"boosters": int(row["n"]), "daily": (await B.daily_state(identity.user_id))["available"]}
+    try:
+        from app.services import tcg_advent as A
+        adv = sum(1 for d in (await A.state(identity.user_id))["days"] if d["claimable"])
+    except Exception:
+        adv = 0
+    return {"boosters": int(row["n"]), "daily": (await B.daily_state(identity.user_id))["available"], "advent": adv}
 
 
 @public_router.post("/api/tcg/daily")

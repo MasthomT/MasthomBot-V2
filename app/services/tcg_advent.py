@@ -1,0 +1,247 @@
+"""Calendrier de l'Avent TCG (fel-x.icu/avent) : 24 cases, une nouvelle chaque jour de décembre à `hour` h (heure de Paris).
+
+Chaque case donne un booster, des éclats ou une carte précise (choisie dans l'admin). Aucune chance de God Pack :
+les boosters du calendrier sont de vrais boosters normaux. Les cases passées restent rattrapables jusqu'au `until` décembre.
+Ouvrir les 24 cases donne un bonus « Calendrier complet » (et compte pour le trophée `tcg_advent_days`).
+"""
+import asyncio
+import json
+import logging
+import random
+from datetime import datetime
+
+from app.core.database import get_db_connection
+from app.services import tcg_boosters as B
+from app.services import tcg_service as T
+
+logger = logging.getLogger("masthbot.tcg")
+SOURCE = "calendrier de l'Avent"
+DAYS = 24
+TYPES = ("booster", "shards", "card", "troll")
+_lock = asyncio.Lock()
+
+
+def _default_days() -> list:
+    out = []
+    for d in range(1, DAYS + 1):
+        if d == 24:
+            out.append({"type": "booster", "kind": "ultimate", "count": 1})
+        elif d == 13:                     # pour rire : un doigt d'honneur à la place du cadeau
+            out.append({"type": "troll", "kind": "booster", "count": 1})
+        elif d in (6, 14, 21):            # cases « carte exclusive » : la carte se choisit dans l'admin (sinon un booster XL à la place)
+            out.append({"type": "card", "card_id": 0, "kind": "xl", "count": 1})
+        elif d in (3, 9, 17):
+            out.append({"type": "shards", "count": 40 if d < 17 else 80})
+        elif d in (12, 19, 23):
+            out.append({"type": "booster", "kind": "premium", "count": 1})
+        elif d in (5, 10, 15, 20, 22):
+            out.append({"type": "booster", "kind": "xl", "count": 1})
+        else:
+            out.append({"type": "booster", "kind": "booster", "count": 1 if d < 13 else 2})
+    return out
+
+
+DEFAULT = {"enabled": True, "year": 2026, "hour": 10, "until": 26, "catch_up": True, "shuffle": True,
+           "complete": {"kind": "deluxe", "count": 1}, "days": _default_days()}
+
+
+async def ensure_tables():
+    async with get_db_connection() as db:
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_advent_config (id INTEGER PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}')")
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_advent_claims (owner_id TEXT NOT NULL, owner_name TEXT NOT NULL DEFAULT '', "
+                         "year INTEGER NOT NULL, day INTEGER NOT NULL, reward TEXT NOT NULL DEFAULT '', claimed_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
+                         "PRIMARY KEY (owner_id, year, day))")
+
+
+async def get_config() -> dict:
+    await ensure_tables()
+    async with get_db_connection() as db:
+        row = await (await db.execute("SELECT data FROM tcg_advent_config WHERE id = 1")).fetchone()
+    try:
+        saved = json.loads(row["data"]) if row else {}
+    except Exception:
+        saved = {}
+    cfg = json.loads(json.dumps(DEFAULT))
+    cfg.update({k: v for k, v in saved.items() if k in cfg})
+    days = list(cfg.get("days") or [])
+    cfg["days"] = (days + DEFAULT["days"][len(days):])[:DAYS]
+    return cfg
+
+
+def clean_config(new: dict) -> dict:
+    cfg = json.loads(json.dumps(DEFAULT))
+    num = lambda v, lo, hi, d: max(lo, min(hi, int(v))) if str(v).strip().lstrip("-").isdigit() else d
+    cfg["enabled"] = bool(new.get("enabled"))
+    cfg["catch_up"] = bool(new.get("catch_up"))
+    cfg["shuffle"] = bool(new.get("shuffle"))
+    cfg["year"] = num(new.get("year"), 2025, 2100, DEFAULT["year"])
+    cfg["hour"] = num(new.get("hour"), 0, 23, 10)
+    cfg["until"] = num(new.get("until"), 24, 31, 26)
+    c = new.get("complete") or {}
+    cfg["complete"] = {"kind": c.get("kind") if c.get("kind") in B.KINDS else "", "count": num(c.get("count"), 1, 20, 1)}
+    days = []
+    for i, d in enumerate((new.get("days") or [])[:DAYS]):
+        d = d if isinstance(d, dict) else {}
+        t = d.get("type") if d.get("type") in TYPES else "booster"
+        kind = d.get("kind") if d.get("kind") in B.KINDS and d.get("kind") != "god" else "booster"
+        days.append({"type": t, "kind": kind, "count": num(d.get("count"), 1, 10_000 if t == "shards" else 20, 1),
+                     "card_id": num(d.get("card_id"), 0, 10_000_000, 0)})
+    cfg["days"] = (days + DEFAULT["days"][len(days):])[:DAYS]
+    return cfg
+
+
+async def save_config(new: dict) -> dict:
+    cfg = clean_config(new)
+    await ensure_tables()
+    async with get_db_connection() as db:
+        await db.execute("INSERT INTO tcg_advent_config (id, data) VALUES (1, $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
+                         (json.dumps(cfg, ensure_ascii=False),))
+    return cfg
+
+
+def plan(cfg: dict, owner_id: str) -> list:
+    """Quel cadeau se cache derrière chaque case pour CE viewer : les cadeaux 1 à 23 sont mélangés différemment pour chacun
+    (toujours le même mélange pour un viewer donné), le 24 reste le gros cadeau pour tout le monde."""
+    idx = list(range(DAYS - 1))
+    if cfg.get("shuffle", True):
+        random.Random(f"avent-{cfg['year']}-{owner_id}").shuffle(idx)
+    return idx + [DAYS - 1]
+
+
+def _opens_at(cfg: dict, day: int) -> datetime:
+    return datetime(int(cfg["year"]), 12, day, int(cfg["hour"]), tzinfo=B.PARIS)
+
+
+def _closes_at(cfg: dict) -> datetime:
+    return datetime(int(cfg["year"]), 12, int(cfg["until"]), 23, 59, 59, tzinfo=B.PARIS)
+
+
+async def _card(card_id: int) -> dict | None:
+    if not card_id:
+        return None
+    async with get_db_connection() as db:
+        r = await (await db.execute("SELECT id, title, rarity, status FROM tcg_cards WHERE id = $1", (int(card_id),))).fetchone()
+    return dict(r) if r else None
+
+
+async def label(d: dict) -> str:
+    """Ce que contient une case, en clair (« Booster XL », « 2 × Booster », « 40 éclats », « Carte Félix dans le sapin »)."""
+    if d["type"] == "shards":
+        return f"{d['count']} éclats"
+    if d["type"] == "troll":
+        return "Un doigt d'honneur"
+    if d["type"] == "card":
+        c = await _card(d.get("card_id"))
+        if c and c["status"] == "published":
+            return f"Carte « {c['title']} »"
+    name = B.KINDS.get(d.get("kind"), {}).get("name", "Booster")
+    return f"{d['count']} × {name}" if int(d.get("count") or 1) > 1 else name
+
+
+async def state(owner_id: str) -> dict:
+    cfg = await get_config()
+    now = datetime.now(B.PARIS)
+    async with get_db_connection() as db:
+        got = {r["day"]: r["reward"] for r in await (await db.execute(
+            "SELECT day, reward FROM tcg_advent_claims WHERE owner_id = $1 AND year = $2", (str(owner_id), int(cfg["year"])))).fetchall()}
+    closed = now > _closes_at(cfg)
+    days = []
+    for n in range(1, DAYS + 1):
+        opens = _opens_at(cfg, n)
+        unlocked = now >= opens
+        today = unlocked and (n == DAYS or now < _opens_at(cfg, n + 1))
+        claimable = cfg["enabled"] and unlocked and not closed and n not in got and (cfg["catch_up"] or today)
+        days.append({"day": n, "unlocked": unlocked, "today": today, "claimed": n in got, "claimable": claimable,
+                     "missed": unlocked and n not in got and not claimable, "reward": got.get(n, ""), "opens_at": opens.isoformat()})
+    nxt = next((d["opens_at"] for d in days if not d["unlocked"]), None)
+    done = len(got)
+    return {"enabled": cfg["enabled"], "year": cfg["year"], "hour": cfg["hour"], "until": cfg["until"], "catch_up": cfg["catch_up"],
+            "started": now >= _opens_at(cfg, 1), "closed": closed, "next_at": nxt, "days": days, "claimed": done,
+            "complete": {"label": (f"{cfg['complete']['count']} × " if cfg["complete"]["count"] > 1 else "") + B.KINDS.get(cfg["complete"]["kind"], {}).get("name", "")
+                         if cfg["complete"]["kind"] else "", "done": done >= DAYS}}
+
+
+async def _name(owner_id: str, login: str) -> str:
+    async with get_db_connection() as db:
+        row = await (await db.execute("SELECT owner_name FROM tcg_copies WHERE owner_id = $1 AND owner_name <> '' "
+                                      "UNION ALL SELECT owner_name FROM tcg_boosters WHERE owner_id = $1 AND owner_name <> '' LIMIT 1", (owner_id,))).fetchone()
+    return (row["owner_name"] if row else "") or login or "?"
+
+
+async def _give(owner_id: str, name: str, d: dict) -> dict:
+    """Donne le contenu d'une case. Renvoie {label, card?}."""
+    if d["type"] == "troll":                  # rien à gagner : juste un doigt d'honneur en plein écran
+        return {"label": "Un doigt d'honneur", "troll": True}
+    if d["type"] == "shards":
+        async with get_db_connection() as db:
+            await db.execute("INSERT INTO tcg_shards (owner_id, owner_name, shards) VALUES ($1, $2, $3) ON CONFLICT (owner_id) DO UPDATE "
+                             "SET shards = tcg_shards.shards + EXCLUDED.shards, owner_name = EXCLUDED.owner_name, updated_at = now()",
+                             (owner_id, name, int(d["count"])))
+        return {"label": f"{d['count']} éclats"}
+    if d["type"] == "card":
+        c = await _card(d.get("card_id"))
+        if c and c["status"] == "published":
+            try:
+                async with B._lock:
+                    async with get_db_connection() as db:
+                        copy_id = await B._mint(db, c["id"], owner_id, name, SOURCE, True)
+                card = (await B.copies_by_id([copy_id]) or [None])[0]
+                return {"label": f"Carte « {c['title']} »", "card": card}
+            except (StopIteration, RuntimeError):      # plus aucun exemplaire libre de cette carte : un booster à la place
+                logger.warning(f"⚠️ [TCG] Avent : plus d'exemplaire libre de la carte {c['id']}, booster à la place.")
+    kind = d.get("kind") if d.get("kind") in B.KINDS and d.get("kind") != "god" else "booster"
+    n = max(1, int(d.get("count") or 1))
+    await B.grant_booster(owner_id, name, kind, SOURCE, n)       # booster normal : aucune chance de God Pack
+    nm = B.KINDS[kind]["name"]
+    return {"label": f"{n} × {nm}" if n > 1 else nm, "booster": True}
+
+
+async def claim(owner_id: str, login: str, day: int) -> dict:
+    owner_id, day = str(owner_id), int(day)
+    if not 1 <= day <= DAYS:
+        raise ValueError("Cette case n'existe pas.")
+    async with _lock:                                   # deux clics d'affilée n'ouvrent pas deux fois la même case
+        cfg = await get_config()
+        st = await state(owner_id)
+        if not cfg["enabled"]:
+            raise ValueError("Le calendrier de l'Avent est fermé.")
+        d = st["days"][day - 1]
+        if d["claimed"]:
+            raise ValueError("Tu as déjà ouvert cette case !")
+        if not d["unlocked"]:
+            raise ValueError(f"Patience : la case {day} s'ouvre le {day} décembre à {cfg['hour']} h !")
+        if not d["claimable"]:
+            raise ValueError("Trop tard pour cette case : le calendrier est terminé." if st["closed"] else "Cette case ne peut plus être ouverte.")
+        name = await _name(owner_id, login)
+        got = await _give(owner_id, name, cfg["days"][plan(cfg, owner_id)[day - 1]])
+        async with get_db_connection() as db:
+            await db.execute("INSERT INTO tcg_advent_claims (owner_id, owner_name, year, day, reward) VALUES ($1, $2, $3, $4, $5)",
+                             (owner_id, name, int(cfg["year"]), day, got["label"]))
+        logger.info(f"🎄 [TCG] {name} ouvre la case {day} du calendrier de l'Avent : {got['label']}.")
+        bonus = None
+        if st["claimed"] + 1 >= DAYS and cfg["complete"]["kind"]:
+            bonus = await _give(owner_id, name, {"type": "booster", "kind": cfg["complete"]["kind"], "count": cfg["complete"]["count"]})
+        if d["today"] or bonus:
+            try:
+                if await B._is_live():
+                    msg = (f"🖕 {name} ouvre la case {day} du calendrier de l'Avent… et se prend un doigt d'honneur. Tu l'as sans doute mérité !"
+                           if got.get("troll") else f"🎄 {name} ouvre la case {day} du calendrier de l'Avent : {got['label']} !")
+                    if bonus:
+                        msg += f" Calendrier complet : +{bonus['label']} en bonus 🎁"
+                    await B._say(msg + " (fel-x.icu/avent)")
+            except Exception as e:
+                logger.error(f"❌ [TCG] Avent, annonce : {e}")
+    return {"day": day, "reward": got["label"], "card": got.get("card"), "bonus": bonus and bonus["label"], "troll": bool(got.get("troll")),
+            "state": await state(owner_id), "boosters": await B.list_boosters(owner_id)}
+
+
+async def admin_stats() -> dict:
+    cfg = await get_config()
+    async with get_db_connection() as db:
+        per_day = {r["day"]: r["n"] for r in await (await db.execute(
+            "SELECT day, count(*) AS n FROM tcg_advent_claims WHERE year = $1 GROUP BY day", (int(cfg["year"]),))).fetchall()}
+        people = (await (await db.execute("SELECT count(DISTINCT owner_id) AS n FROM tcg_advent_claims WHERE year = $1", (int(cfg["year"]),))).fetchone())["n"]
+        full = (await (await db.execute("SELECT count(*) AS n FROM (SELECT owner_id FROM tcg_advent_claims WHERE year = $1 GROUP BY owner_id "
+                                        "HAVING count(*) >= $2) x", (int(cfg["year"]), DAYS))).fetchone())["n"]
+    labels = [await label(d) for d in cfg["days"]]
+    return {"per_day": per_day, "people": people, "complete": full, "labels": labels}

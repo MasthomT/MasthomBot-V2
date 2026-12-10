@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calendrier de l'Avent - MasthomBot</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/scrollbar.css">
+    <style>
+        body { background-color: #0f172a; color: #e2e8f0; }
+        .panel { background: #1e293b; border: 1px solid #334155; }
+        .inp { background: #0f172a; border: 1px solid #334155; color: #f1f5f9; border-radius: .6rem; padding: .4rem .6rem; font-size: .85rem; width: 100%; }
+        .inp:focus { border-color: #6366f1; outline: none; }
+        .lbl { font-size: 10px; font-weight: 900; letter-spacing: .15em; text-transform: uppercase; color: #64748b; display: block; margin-bottom: .25rem; }
+        .btn { padding: .45rem .9rem; border-radius: .6rem; font-size: .8rem; font-weight: 700; background: #334155; }
+        .btn:hover { background: #475569; }
+        .btn-main { background: #4f46e5; } .btn-main:hover { background: #6366f1; }
+        .day { background: #0f172a; border: 1px solid #334155; border-radius: .9rem; padding: .7rem; }
+        .day.big { border-color: #f59e0b88; box-shadow: 0 0 0 1px #f59e0b33 inset; }
+        .num { font-weight: 900; font-size: 1.1rem; color: #fca5a5; }
+    </style>
+</head>
+<body class="font-sans antialiased flex min-h-screen">
+    {% include 'admin/sidebar.html' %}
+    <main class="flex-1 p-6 lg:p-8 overflow-x-hidden">
+        <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
+            <div>
+                <a href="/admin/tcg" class="text-xs text-indigo-300 underline">← Cartes (TCG)</a>
+                <h1 class="text-3xl font-black text-white mt-1">🎄 Calendrier de l'Avent</h1>
+                <p class="text-slate-400 text-sm mt-1">Sur <b>fel-x.icu/avent</b> : une case par jour de décembre, ouverte à l'heure choisie (heure de Paris). Les boosters du calendrier sont des boosters normaux : <b>aucune chance de God Pack</b>.</p>
+            </div>
+            <div class="flex gap-2 items-center">
+                <span id="saved" class="text-xs text-emerald-300"></span>
+                <button class="btn btn-main" id="btnSave"><i class="fas fa-floppy-disk mr-1"></i>Enregistrer</button>
+            </div>
+        </div>
+
+        <div id="stats" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6"></div>
+
+        <div class="panel rounded-2xl p-4 mb-6 grid grid-cols-2 md:grid-cols-7 gap-3 items-end">
+            <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" id="enabled"> Calendrier actif</label>
+            <label class="flex items-center gap-2 text-sm font-bold" title="Les cadeaux 1 à 23 sont répartis dans un ordre différent pour chaque viewer (le 24 reste le même pour tous)"><input type="checkbox" id="shuffle"> Cases mélangées par viewer</label>
+            <label class="flex items-center gap-2 text-sm font-bold" title="Les cases des jours passés peuvent encore être ouvertes (sinon : seulement la case du jour)"><input type="checkbox" id="catch_up"> Cases passées rattrapables</label>
+            <div><label class="lbl">Année</label><input class="inp" type="number" id="year" min="2025" max="2100"></div>
+            <div><label class="lbl">Ouverture chaque jour à (h)</label><input class="inp" type="number" id="hour" min="0" max="23"></div>
+            <div><label class="lbl">Ouvrable jusqu'au (décembre)</label><input class="inp" type="number" id="until" min="24" max="31"></div>
+            <div class="flex gap-2">
+                <div class="flex-1"><label class="lbl">Bonus 24/24</label><select class="inp kind" id="cKind"><option value="">Aucun</option></select></div>
+                <div class="w-16"><label class="lbl">Nb</label><input class="inp" type="number" id="cCount" min="1" max="20"></div>
+            </div>
+        </div>
+
+        <p class="text-xs text-slate-400 mb-3"><b>Cases mélangées</b> : les 23 premiers cadeaux ci-dessous sont répartis au hasard dans les cases 1 à 23, dans un ordre différent pour chaque viewer (le doigt d'honneur ou une carte exclusive ne tombent donc pas le même jour pour tout le monde) ; le 24 décembre reste le gros cadeau pour tous. Type <b>Carte</b> : entre l'identifiant d'une carte <b>publiée</b> (visible dans l'éditeur de la carte). Tant qu'aucune carte n'est choisie, ou si elle n'a plus d'exemplaire libre, la case donne le booster indiqué à la place. Type <b>🖕 Doigt d'honneur</b> : pour rire, la case ne donne rien, juste un doigt d'honneur en plein écran (« Tu l'as sans doute mérité »).</p>
+        <div id="days" class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(300px, 1fr))"></div>
+    </main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let KINDS = {}, cfg = null;
+const kindOpts = (sel) => Object.entries(KINDS).map(([k, n]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${n}</option>`).join('');
+
+function render(data) {
+    cfg = data.config; KINDS = data.kinds;
+    const st = data.stats;
+    $('stats').innerHTML = [['Viewers participants', st.people], ['Calendrier complet', st.complete],
+        ['Cases ouvertes', Object.values(st.per_day).reduce((a, b) => a + b, 0)], ['Année', cfg.year]]
+        .map(([l, v]) => `<div class="panel rounded-xl p-3"><span class="lbl">${l}</span><div class="text-2xl font-black text-white">${v}</div></div>`).join('');
+    $('enabled').checked = cfg.enabled; $('catch_up').checked = cfg.catch_up; $('shuffle').checked = cfg.shuffle !== false;
+    $('year').value = cfg.year; $('hour').value = cfg.hour; $('until').value = cfg.until;
+    $('cKind').innerHTML = '<option value="">Aucun</option>' + kindOpts(cfg.complete.kind); $('cCount').value = cfg.complete.count;
+    $('days').innerHTML = cfg.days.map((d, i) => `
+        <div class="day ${i === 23 ? 'big' : ''}" data-i="${i}">
+            <div class="flex items-center justify-between mb-2">
+                <span class="num">${i === 23 ? '24 déc.' : (cfg.shuffle !== false ? 'Cadeau ' + (i + 1) : (i + 1) + ' déc.')}</span>
+                <span class="text-[11px] text-slate-400">${st.labels[i]}${cfg.shuffle !== false && i < 23 ? '' : ` · <b class="text-slate-200">${st.per_day[i + 1] || 0}</b> ouvertes`}</span>
+            </div>
+            <div class="grid gap-2" style="grid-template-columns: 6.2rem 1fr 4.2rem">
+                <div><label class="lbl">Type</label><select class="inp t">
+                    <option value="booster" ${d.type === 'booster' ? 'selected' : ''}>Booster</option>
+                    <option value="shards" ${d.type === 'shards' ? 'selected' : ''}>Éclats</option>
+                    <option value="card" ${d.type === 'card' ? 'selected' : ''}>Carte</option>
+                    <option value="troll" ${d.type === 'troll' ? 'selected' : ''}>🖕 Doigt d'honneur</option></select></div>
+                <div class="f-kind"><label class="lbl">Booster</label><select class="inp k">${kindOpts(d.kind)}</select></div>
+                <div><label class="lbl f-cl">Nombre</label><input class="inp c" type="number" min="1" value="${d.count}"></div>
+                <div class="f-card col-span-3"><label class="lbl">Identifiant de la carte</label><input class="inp cid" type="number" min="0" value="${d.card_id || ''}" placeholder="ex. 1450"></div>
+            </div>
+        </div>`).join('');
+    document.querySelectorAll('.day').forEach(sync);
+    document.querySelectorAll('.day .t').forEach(s => s.onchange = () => sync(s.closest('.day')));
+}
+function sync(el) {
+    const t = el.querySelector('.t').value;
+    el.querySelector('.f-card').style.display = t === 'card' ? '' : 'none';
+    el.querySelector('.f-kind').style.visibility = (t === 'shards' || t === 'troll') ? 'hidden' : 'visible';
+    el.querySelector('.c').parentElement.style.visibility = t === 'troll' ? 'hidden' : 'visible';
+    el.querySelector('.f-cl').textContent = t === 'shards' ? 'Éclats' : 'Nombre';
+}
+function read() {
+    return {
+        enabled: $('enabled').checked, catch_up: $('catch_up').checked, shuffle: $('shuffle').checked, year: +$('year').value, hour: +$('hour').value, until: +$('until').value,
+        complete: { kind: $('cKind').value, count: +$('cCount').value || 1 },
+        days: [...document.querySelectorAll('.day')].map(el => ({
+            type: el.querySelector('.t').value, kind: el.querySelector('.k').value, count: +el.querySelector('.c').value || 1,
+            card_id: +el.querySelector('.cid').value || 0 })),
+    };
+}
+async function load() { render(await fetch('/admin/api/tcg/advent').then(r => r.json())); }
+$('btnSave').onclick = async () => {
+    const r = await fetch('/admin/api/tcg/advent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(read()) });
+    if (!r.ok) { $('saved').textContent = 'Erreur à l\'enregistrement'; return; }
+    render(await r.json()); $('saved').textContent = 'Enregistré ✓'; setTimeout(() => $('saved').textContent = '', 2500);
+};
+load();
+</script>
+</body>
+</html>
