@@ -47,13 +47,14 @@
             <div><label class="lbl">Ouvrable jusqu'au (décembre)</label><input class="inp" type="number" id="until" min="24" max="31"></div>
         </div>
 
-        <p class="text-xs text-slate-400 mb-3"><b>Cases mélangées</b> : les 23 premiers cadeaux ci-dessous sont répartis au hasard dans les cases 1 à 23, dans un ordre différent pour chaque viewer (le doigt d'honneur ou une carte exclusive ne tombent donc pas le même jour pour tout le monde) ; le 24 décembre reste le gros cadeau pour tous. Type <b>Carte</b> : entre l'identifiant d'une carte <b>publiée</b> (visible dans l'éditeur de la carte). Tant qu'aucune carte n'est choisie, ou si elle n'a plus d'exemplaire libre, la case donne le booster indiqué à la place. Type <b>🖕 Doigt d'honneur</b> : pour rire, la case ne donne rien, juste un doigt d'honneur en plein écran (« Tu l'as sans doute mérité »).</p>
+        <p class="text-xs text-slate-400 mb-3"><b>Cases mélangées</b> : les 23 premiers cadeaux ci-dessous sont répartis au hasard dans les cases 1 à 23, dans un ordre différent pour chaque viewer (le doigt d'honneur ou une carte exclusive ne tombent donc pas le même jour pour tout le monde) ; le 24 décembre reste le gros cadeau pour tous. Type <b>Carte</b> : une carte publiée tirée au hasard dans la rareté choisie (jamais de 1 of 1) ; si cette rareté n'a plus d'exemplaire libre, une carte de la rareté juste en dessous. Type <b>🖕 Doigt d'honneur</b> : pour rire, la case ne donne rien, juste un doigt d'honneur en plein écran (« Tu l'as sans doute mérité »).</p>
         <div id="days" class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(300px, 1fr))"></div>
     </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
 let KINDS = {}, cfg = null;
+const RARS = [['base', 'Base'], ['commune', 'Commune'], ['rare', 'Rare'], ['epique', 'Épique'], ['legendaire', 'Légendaire'], ['mythique', 'Mythique']];
 const kindOpts = (sel) => Object.entries(KINDS).map(([k, n]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${n}</option>`).join('');
 
 function render(data) {
@@ -78,7 +79,7 @@ function render(data) {
                     <option value="troll" ${d.type === 'troll' ? 'selected' : ''}>🖕 Doigt d'honneur</option></select></div>
                 <div class="f-kind"><label class="lbl">Booster</label><select class="inp k">${kindOpts(d.kind)}</select></div>
                 <div><label class="lbl f-cl">Nombre</label><input class="inp c" type="number" min="1" value="${d.count}"></div>
-                <div class="f-card col-span-3"><label class="lbl">Identifiant de la carte</label><input class="inp cid" type="number" min="0" value="${d.card_id || ''}" placeholder="ex. 1450"></div>
+                <div class="f-card col-span-3"><label class="lbl">Rareté de la carte (tirée au hasard)</label><select class="inp rar">${RARS.map(([k, n]) => `<option value="${k}" ${k === (d.rarity || 'rare') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
             </div>
         </div>`).join('');
     document.querySelectorAll('.day').forEach(sync);
@@ -88,7 +89,8 @@ function sync(el) {
     const t = el.querySelector('.t').value;
     el.querySelector('.f-card').style.display = t === 'card' ? '' : 'none';
     el.querySelector('.f-kind').style.visibility = (t === 'shards' || t === 'troll') ? 'hidden' : 'visible';
-    el.querySelector('.c').parentElement.style.visibility = t === 'troll' ? 'hidden' : 'visible';
+    el.querySelector('.f-kind .lbl').textContent = t === 'card' ? 'Sinon (épuisée)' : 'Booster';
+    el.querySelector('.c').parentElement.style.visibility = (t === 'troll' || t === 'card') ? 'hidden' : 'visible';
     el.querySelector('.f-cl').textContent = t === 'shards' ? 'Éclats' : 'Nombre';
 }
 function read() {
@@ -97,7 +99,7 @@ function read() {
         complete: { kind: '', count: 1 },
         days: [...document.querySelectorAll('.day')].map(el => ({
             type: el.querySelector('.t').value, kind: el.querySelector('.k').value, count: +el.querySelector('.c').value || 1,
-            card_id: +el.querySelector('.cid').value || 0 })),
+            rarity: el.querySelector('.rar').value })),
     };
 }
 async function load() { render(await fetch('/admin/api/tcg/advent').then(r => r.json())); }

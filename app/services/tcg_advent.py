@@ -18,6 +18,7 @@ logger = logging.getLogger("masthbot.tcg")
 SOURCE = "calendrier de l'Avent"
 DAYS = 24
 TYPES = ("booster", "shards", "card", "troll")
+CARD_RARITIES = ("base", "commune", "rare", "epique", "legendaire", "mythique")     # jamais de 1 of 1 (God Packs seulement)
 _lock = asyncio.Lock()
 
 
@@ -28,8 +29,8 @@ def _default_days() -> list:
             out.append({"type": "booster", "kind": "ultimate", "count": 1})
         elif d == 13:                     # pour rire : un doigt d'honneur à la place du cadeau
             out.append({"type": "troll", "kind": "booster", "count": 1})
-        elif d in (6, 14, 21):            # cases « carte exclusive » : la carte se choisit dans l'admin (sinon un booster XL à la place)
-            out.append({"type": "card", "card_id": 0, "kind": "xl", "count": 1})
+        elif d in (6, 14, 21):            # cases « carte » : une carte tirée au hasard dans la rareté choisie
+            out.append({"type": "card", "rarity": {6: "rare", 14: "epique", 21: "legendaire"}[d], "kind": "xl", "count": 1})
         elif d in (3, 9, 17):
             out.append({"type": "shards", "count": 40 if d < 17 else 80})
         elif d in (12, 19, 23):
@@ -65,6 +66,9 @@ async def get_config() -> dict:
     cfg.update({k: v for k, v in saved.items() if k in cfg})
     days = list(cfg.get("days") or [])
     cfg["days"] = (days + DEFAULT["days"][len(days):])[:DAYS]
+    for i, d in enumerate(cfg["days"]):             # ancienne config (carte choisie par identifiant) : rareté par défaut de la case
+        if d.get("type") == "card" and d.get("rarity") not in CARD_RARITIES:
+            d["rarity"] = DEFAULT["days"][i].get("rarity") or "rare"
     return cfg
 
 
@@ -85,7 +89,7 @@ def clean_config(new: dict) -> dict:
         t = d.get("type") if d.get("type") in TYPES else "booster"
         kind = d.get("kind") if d.get("kind") in B.KINDS and d.get("kind") != "god" else "booster"
         days.append({"type": t, "kind": kind, "count": num(d.get("count"), 1, 10_000 if t == "shards" else 20, 1),
-                     "card_id": num(d.get("card_id"), 0, 10_000_000, 0)})
+                     "rarity": d.get("rarity") if d.get("rarity") in CARD_RARITIES else "rare"})
     cfg["days"] = (days + DEFAULT["days"][len(days):])[:DAYS]
     return cfg
 
@@ -116,12 +120,8 @@ def _closes_at(cfg: dict) -> datetime:
     return datetime(int(cfg["year"]), 12, int(cfg["until"]), 23, 59, 59, tzinfo=B.PARIS)
 
 
-async def _card(card_id: int) -> dict | None:
-    if not card_id:
-        return None
-    async with get_db_connection() as db:
-        r = await (await db.execute("SELECT id, title, rarity, status FROM tcg_cards WHERE id = $1", (int(card_id),))).fetchone()
-    return dict(r) if r else None
+def _rname(r: str) -> str:
+    return dict((k, n) for k, n, *_ in T.RARITIES).get(r, r)
 
 
 async def label(d: dict) -> str:
@@ -131,9 +131,7 @@ async def label(d: dict) -> str:
     if d["type"] == "troll":
         return "Un doigt d'honneur"
     if d["type"] == "card":
-        c = await _card(d.get("card_id"))
-        if c and c["status"] == "published":
-            return f"Carte « {c['title']} »"
+        return f"Carte {_rname(d.get('rarity') or 'rare')}"
     name = B.KINDS.get(d.get("kind"), {}).get("name", "Booster")
     return f"{d['count']} × {name}" if int(d.get("count") or 1) > 1 else name
 
@@ -178,17 +176,18 @@ async def _give(owner_id: str, name: str, d: dict) -> dict:
                              "SET shards = tcg_shards.shards + EXCLUDED.shards, owner_name = EXCLUDED.owner_name, updated_at = now()",
                              (owner_id, name, int(d["count"])))
         return {"label": f"{d['count']} éclats"}
-    if d["type"] == "card":
-        c = await _card(d.get("card_id"))
-        if c and c["status"] == "published":
-            try:
-                async with B._lock:
-                    async with get_db_connection() as db:
-                        copy_id = await B._mint(db, c["id"], owner_id, name, SOURCE, True)
-                card = (await B.copies_by_id([copy_id]) or [None])[0]
-                return {"label": f"Carte « {c['title']} »", "card": card}
-            except (StopIteration, RuntimeError):      # plus aucun exemplaire libre de cette carte : un booster à la place
-                logger.warning(f"⚠️ [TCG] Avent : plus d'exemplaire libre de la carte {c['id']}, booster à la place.")
+    if d["type"] == "card":                   # une carte au hasard de la rareté choisie (ou juste en dessous si elle est épuisée)
+        rarity = d.get("rarity") if d.get("rarity") in CARD_RARITIES else "rare"
+        foil = await B.foil_chance()
+        async with B._lock:
+            async with get_db_connection() as db:
+                cid = B._take(await B._pool(db), rarity)
+                copy_id = await B._mint(db, cid, owner_id, name, SOURCE, True, foil) if cid else None
+        if copy_id:
+            card = (await B.copies_by_id([copy_id]) or [None])[0]
+            if card:
+                return {"label": f"Carte {_rname(card['rarity'])} « {card['title']} »", "card": card}
+        logger.warning(f"⚠️ [TCG] Avent : plus aucune carte {rarity} libre, booster à la place.")
     kind = d.get("kind") if d.get("kind") in B.KINDS and d.get("kind") != "god" else "booster"
     n = max(1, int(d.get("count") or 1))
     await B.grant_booster(owner_id, name, kind, SOURCE, n)       # booster normal : aucune chance de God Pack
