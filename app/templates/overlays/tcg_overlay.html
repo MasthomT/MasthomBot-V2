@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>TCG Fel-X — overlay</title>
-<link rel="stylesheet" href="/static/tcg/tcg-card.css">
+<link rel="stylesheet" href="/static/tcg/tcg-card.css?v=21">
 <style>
   html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; font-family: 'Kanit', sans-serif; color: #fff; }
   /* drop : une carte face cachée qui rayonne de sa rareté, à droite de l'écran */
@@ -212,7 +212,7 @@
   <div class="gtitle"><div class="t">GOD PACK</div><div class="s"></div></div>
   <div class="gslot"><div class="grays"></div><div class="gfrom"></div><div class="gpack"></div></div></div>
 <div id="open"><div class="dark"></div><div class="flash"></div><div class="veil"></div><div class="banner"></div><div class="packz"></div><div class="hand"></div></div>
-<script src="/static/tcg/tcg-card.js"></script>
+<script src="/static/tcg/tcg-card.js?v=21"></script>
 <script>
   const RN = { base: 'Base', commune: 'Commune', rare: 'Rare', epique: 'Épique', legendaire: 'Légendaire', mythique: 'Mythique', unique: '1 of 1' };
   const $ = (s) => document.querySelector(s);
@@ -379,7 +379,7 @@
     showId = sh.id;
     const c = sh.card, rc = TCG.RCOL[c.rarity] || '#fff';
     box.style.setProperty('--rc', rc);
-    box.querySelector('.banner').innerHTML = '<b>' + esc(sh.owner) + '</b> montre sa carte<small>' + RN[c.rarity] + (c.foil ? ' ✦ Brillante' : '') + ' · n° ' + c.serial + ' / ' + c.copies + '</small>';
+    box.querySelector('.banner').innerHTML = '<b>' + esc(sh.owner) + '</b> montre sa carte<small>' + (c.status === 'avent' ? '🎄 Exclusive du calendrier de l\'Avent' : RN[c.rarity]) + (c.foil ? ' ✦ Brillante' : '') + ' · n° ' + c.serial + (c.copies ? ' / ' + c.copies : '') + '</small>';
     const slot = box.querySelector('.slot'); slot.innerHTML = '';
     const el = TCG.render(c, { width: 360, tilt: false }); slot.appendChild(el);
     // reflets holo qui bougent tout seuls (pas de souris à l'écran)

@@ -38,7 +38,9 @@ RARITY_KEYS = [r[0] for r in RARITIES]
 COPIES = {r[0]: r[2] for r in RARITIES}
 TYPES = ["viewer", "moderateur", "clip", "clipper", "categorie", "streamer", "emote", "commande", "record", "felix", "masthou", "champion", "citation", "moment"]
 PEOPLE = ("viewer", "moderateur")   # cartes d'une personne du t'chat (un modo a une carte Modérateur)
-STATUSES = ["draft", "published", "proposed", "rejected", "retired"]
+STATUSES = ["draft", "published", "proposed", "rejected", "retired", "avent"]
+# « avent » : carte exclusive du calendrier de l'Avent (look 1 of 1, exemplaires illimités, jamais dans un booster,
+# hors classeur, hors trophées de rareté et hors score du classement)
 # Part des cartes d'un type (du meilleur au moins bon) pour chaque rareté calculée.
 # « 1 of 1 » n'est jamais attribuée automatiquement : seulement à la main (et à la carte Streamer).
 TIERS = [("legendaire", 0.01), ("epique", 0.05), ("rare", 0.15), ("commune", 0.45)]
@@ -309,7 +311,7 @@ def row_to_card(r, extra: dict | None = None) -> dict:
         d["info"] = json.loads(d.get("info") or "[]")
     except Exception:
         d["info"] = []
-    d["copies"] = COPIES.get(d.get("rarity"), 0)
+    d["copies"] = 0 if d.get("status") == "avent" else COPIES.get(d.get("rarity"), 0)     # exclusive Avent : illimitée
     for k in ("created_at", "published_at", "obtained_at"):
         if d.get(k):
             d[k] = d[k].isoformat()
@@ -1176,7 +1178,7 @@ async def update_card(card_id: int, data: dict) -> dict:
             if in_range(card["type"], v) != v:
                 lo, hi = RARITY_RANGE[card["type"]]
                 raise ValueError(f"Une carte {card['type']} doit être entre {lo} et {hi}.")
-            if card["minted"] > COPIES[v]:
+            if card["minted"] > COPIES[v] and card["status"] != "avent":
                 raise ValueError(f"Déjà {card['minted']} exemplaires distribués : trop pour la rareté {v}.")
             if v != card["rarity"]:
                 sets.append("rarity_locked = TRUE")

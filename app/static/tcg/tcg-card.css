@@ -596,3 +596,54 @@
 .tcg.locked .tcg-autog { display: none; }
 /* le cadre épais réduit la place : l'espace vide réservé à l'image (full art) rapetisse pour que le texte garde ses 2 lignes */
 .tcg.r-unique.fullart .tcg-art { aspect-ratio: 16 / 8.6; }
+
+/* ── Exclusive du calendrier de l'Avent : l'écrin d'une 1 of 1 version Noël — laque rouge velours, filets or et sapin,
+      houx ciselé aux coins, neige qui tombe, ruban « Exclusivité · Calendrier de l'Avent », sceau « 24 DÉC. » ── */
+.tcg.r-unique.avent { --c: #f3d27a; --c2: #7a1020; --glow: #ff4d5e55; --em: #2fbf71; --em2: #0b4a2a; }
+.tcg.r-unique.avent .tcg-face {
+  background:
+    repeating-linear-gradient(45deg, #ffffff08 0 1px, transparent 1px 5px),
+    repeating-linear-gradient(-45deg, #f3d27a10 0 1px, transparent 1px 5px),
+    conic-gradient(from var(--tcg-ang), #3a0710 0deg, #5c0b18 200deg, #0b4a2a88 262deg, #2fbf7177 276deg, #7a102088 292deg, #f3d27acc 318deg, #fff6d8 330deg, #f3d27acc 342deg, #7a102088 352deg, #3a0710 360deg);
+  box-shadow:
+    0 0 0 calc(var(--w) * .006) #c9a24e inset, 0 0 0 calc(var(--w) * .009) #fff2c4 inset, 0 0 0 calc(var(--w) * .013) #6b1018 inset,
+    0 0 0 calc(var(--w) * .016) #000 inset,
+    0 calc(var(--w) * .06) calc(var(--w) * .14) #000, 0 0 calc(var(--w) * .1) #ff4d5e3a, 0 0 calc(var(--w) * .2) #2fbf711c; }
+.tcg.r-unique.avent .tcg-in, .tcg.r-unique.avent.fullart .tcg-in { background: radial-gradient(120% 60% at 50% 0%, #2a0a10 0%, #0a0507 62%, #040203 100%); }
+.tcg.r-unique.avent .tcg-title { color: #fff3d6; text-shadow: 0 0 .5em #ff4d5e66, 0 .06em .1em #000; }
+.tcg.r-unique.avent .tcg-rar { color: #fff; background: linear-gradient(180deg, #ff6b78 0%, #c8102e 50%, #7a0b1c 100%);
+  box-shadow: 0 0 0 1px #f3d27a inset, 0 0 0 calc(var(--w) * .004) #0b4a2a, 0 0 .8em #ff4d5e88, 0 .1em .25em #000; text-shadow: 0 1px 1px #0008; }
+.tcg.r-unique.avent .tcg-seal { color: #fff; text-shadow: 0 1px 1px #000a;
+  background: radial-gradient(circle at 34% 28%, #ff9aa3 0%, #e0283f 22%, #a50f24 55%, #520611 100%);
+  box-shadow: 0 0 0 calc(var(--w) * .006) #fff4d6 inset, 0 0 0 calc(var(--w) * .012) #c9a24e inset, 0 0 0 calc(var(--w) * .016) #f3d27a inset,
+              0 0 0 calc(var(--w) * .006) #000, 0 0 0 calc(var(--w) * .011) var(--em), 0 calc(var(--w) * .012) calc(var(--w) * .03) #000c, 0 0 calc(var(--w) * .06) #ff4d5e88; }
+.tcg.r-unique.avent .tcg-seal b { font-size: 1.75em; }
+.tcg.r-unique.avent .tcg-seal i { letter-spacing: .18em; margin: .18em 0 0 .18em; }
+.tcg.r-unique.avent .tcg-plaque i { letter-spacing: .06em; }
+.tcg.r-unique.avent .tcg-foot { border-top-color: #f3d27a80; }
+.tcg.r-unique.avent .tcg-holo { background: linear-gradient(120deg, transparent 28%, #ffe3e644 42%, #f3d27a99 49%, #fff8 51%, #2fbf7155 56%, transparent 70%);
+  background-size: 260% 260%; background-position: var(--mx) var(--my); }
+/* ruban rouge et or posé en travers du bas de l'illustration */
+.tcg-xmas { position: absolute; left: -2%; right: -2%; top: 6%; z-index: 2; display: flex; align-items: center; justify-content: center; gap: .45em;
+  padding: .3em .5em; font-family: 'Kanit', sans-serif; font-size: calc(var(--w) * .03); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #fff6dc;
+  background: linear-gradient(180deg, #e0283f 0%, #a50f24 55%, #7a0b1c 100%); text-shadow: 0 1px 1px #0009; white-space: nowrap;
+  box-shadow: 0 calc(var(--w) * -.004) 0 #f3d27a inset, 0 calc(var(--w) * .004) 0 #f3d27a inset, 0 calc(var(--w) * .01) calc(var(--w) * .02) #000a; transform: rotate(-2.5deg); }
+.tcg-xmas b { font-weight: 900; color: #ffe08a; }
+.tcg-xmas::before, .tcg-xmas::after { content: '❄'; font-size: .95em; color: #fff; opacity: .9; }
+/* houx ciselé aux coins (feuilles sapin cerclées d'or, baies rouges) */
+.tcg.r-unique.avent .tcg-orn { filter: drop-shadow(0 0 2px #000) drop-shadow(0 0 calc(var(--w) * .01) #ff4d5e66);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='l' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2363e39b'/%3E%3Cstop offset='.55' stop-color='%23178a4c'/%3E%3Cstop offset='1' stop-color='%23073d22'/%3E%3C/linearGradient%3E%3CradialGradient id='b' cx='.35' cy='.3' r='.7'%3E%3Cstop offset='0' stop-color='%23ffc2c8'/%3E%3Cstop offset='.35' stop-color='%23f0283f'/%3E%3Cstop offset='1' stop-color='%236a0612'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath d='M6 6 H58 M6 6 V58' stroke='%23f3d27a' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3Cpath d='M30 30 C38 18 52 14 66 16 C62 20 64 25 60 28 C64 31 62 36 66 40 C52 42 38 40 30 30 Z' fill='url(%23l)' stroke='%23f3d27a' stroke-width='1.6'/%3E%3Cpath d='M30 30 C18 38 14 52 16 66 C20 62 25 64 28 60 C31 64 36 62 40 66 C42 52 40 38 30 30 Z' fill='url(%23l)' stroke='%23f3d27a' stroke-width='1.6'/%3E%3Cpath d='M32 30 L60 22 M30 32 L22 60' stroke='%23f3d27a' stroke-opacity='.7' stroke-width='1'/%3E%3Ccircle cx='24' cy='22' r='7' fill='url(%23b)' stroke='%234a040c' stroke-width='1'/%3E%3Ccircle cx='35' cy='17' r='5.5' fill='url(%23b)' stroke='%234a040c' stroke-width='1'/%3E%3Ccircle cx='18' cy='33' r='5.5' fill='url(%23b)' stroke='%234a040c' stroke-width='1'/%3E%3C/svg%3E"); }
+/* neige qui tombe à la place des braises */
+.tcg.r-unique.avent .tcg-embers i, .tcg.r-unique.avent .tcg-embers i:nth-child(4n) { top: -4%; bottom: auto; background: #fff; box-shadow: 0 0 4px 1px #ffffffaa, 0 0 9px 2px #cfe8ff55;
+  animation-name: tcg-snowfall; }
+.tcg.r-unique.avent:not(.big) .tcg-embers i { box-shadow: 0 0 2px 1px #ffffff99; }
+@keyframes tcg-snowfall { 0% { opacity: 0; transform: translate(0, 0); } 10% { opacity: .95; } 50% { transform: translate(var(--x), calc(var(--w) * .7)); }
+  85% { opacity: .85; } 100% { opacity: 0; transform: translate(calc(var(--x) * -1), calc(var(--w) * 1.42)); } }
+.tcg.r-unique.avent .tcg-lux { background: linear-gradient(105deg, transparent 42%, #ff8a9626 47%, #fff6dcaa 50%, #2fbf7126 53%, transparent 58%) no-repeat; background-size: 300% 100%; }
+.tcg.r-unique.avent .tcg-autog::after { background: linear-gradient(90deg, transparent, #e0283f, #f3d27a 60%, transparent); }
+.tcg.r-unique.avent .tcg-orn { width: calc(var(--w) * .155); }
+/* l'illustration respire : le texte descend sous Félix (assis à droite, à mi-hauteur) */
+.tcg.r-unique.avent.fullart .tcg-art { aspect-ratio: 16 / 12.4; }
+.tcg.r-unique.avent .tcg-bleed::after { background: linear-gradient(180deg, #000a 0%, #0000 24%, #0000 70%, #000b 84%, #000e 100%); }   /* le voile sombre commence sous Félix */
+.tcg.r-unique.avent .tcg-bleed .cover { background-position: center 30%; }
+.tcg.r-unique.avent .tcg-flavor { text-shadow: 0 1px 2px #000, 0 0 .6em #000; }

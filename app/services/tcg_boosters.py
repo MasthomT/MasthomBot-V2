@@ -386,8 +386,12 @@ def roll_foil(rarity: str, chance: float, rng=random) -> bool:
 async def _mint(db, card_id: int, owner_id: str, owner_name: str, source: str, revealed: bool, foil_chance: float = 0.0) -> int:
     cur = await db.execute("SELECT serial FROM tcg_copies WHERE card_id = $1", (card_id,))
     used = {r["serial"] for r in await cur.fetchall()}
-    rarity = (await (await db.execute("SELECT rarity FROM tcg_cards WHERE id = $1", (card_id,))).fetchone())["rarity"]
-    serial = next(n for n in range(1, T.COPIES[rarity] + 1) if n not in used)
+    c = await (await db.execute("SELECT rarity, status FROM tcg_cards WHERE id = $1", (card_id,))).fetchone()
+    rarity = c["rarity"]
+    if c["status"] == "avent":                  # exclusive du calendrier de l'Avent : exemplaires illimités, numérotés à la suite
+        serial = max(used, default=0) + 1
+    else:
+        serial = next(n for n in range(1, T.COPIES[rarity] + 1) if n not in used)
     cur = await db.execute("INSERT INTO tcg_copies (card_id, serial, owner_id, owner_name, source, revealed, foil) VALUES ($1, $2, $3, $4, $5, $6, $7) "
                            "RETURNING id", (card_id, serial, owner_id, owner_name, source[:30], revealed, roll_foil(rarity, foil_chance)))
     return (await cur.fetchone())["id"]
@@ -512,7 +516,7 @@ async def reveal(owner_id: str, copy_id: int) -> dict:
 
 # ─────────────────────────── classement des collectionneurs ───────────────────────────
 # score : chaque carte DIFFÉRENTE vaut selon sa rareté, + un bonus par exemplaire brillant et par série complétée
-SCORE_RARITY = {"base": 1, "commune": 2, "rare": 5, "epique": 15, "legendaire": 40, "mythique": 100, "unique": 250}
+SCORE_RARITY = {"base": 1, "commune": 2, "rare": 5, "epique": 15, "legendaire": 40, "mythique": 100, "unique": 250, "avent": 24}
 SCORE_FOIL, SCORE_SERIES = 10, 200
 
 
@@ -526,7 +530,7 @@ async def leaderboard() -> list:
     await ensure_tables()
     async with get_db_connection() as db:
         cur = await db.execute(
-            "SELECT k.owner_id, max(k.owner_name) AS name, array_agg(DISTINCT c.id::text || ':' || c.rarity) AS cards, "
+            "SELECT k.owner_id, max(k.owner_name) AS name, array_agg(DISTINCT c.id::text || ':' || CASE WHEN c.status = 'avent' THEN 'avent' ELSE c.rarity END) AS cards, "
             "count(*) FILTER (WHERE k.foil) AS foils FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
             "WHERE k.revealed IS NOT FALSE GROUP BY k.owner_id", ())      # tout le monde, le streamer compris
         rows = [dict(r) for r in await cur.fetchall()]

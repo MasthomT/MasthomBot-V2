@@ -6,7 +6,7 @@
     <title>Cartes (TCG) - MasthomBot</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="/static/tcg/tcg-card.css">
+    <link rel="stylesheet" href="/static/tcg/tcg-card.css?v=21">
     <link rel="stylesheet" href="/static/scrollbar.css">
     <style>
         body { background-color: #0f172a; color: #e2e8f0; }
@@ -25,6 +25,7 @@
                     text-transform: uppercase; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
         .st-draft { background: #334155; color: #cbd5e1; } .st-published { background: #065f46; color: #6ee7b7; }
         .st-proposed { background: #78350f; color: #fcd34d; } .st-rejected, .st-retired { background: #450a0a; color: #fca5a5; }
+        .st-avent { background: #14532d; color: #fde68a; }
         #drawer { transition: transform .25s ease; }
         #drawer.closed, #colDrawer.closed { transform: translateX(105%); }
         /* onglet Boosters & gains : cadres à leur taille naturelle, rangés en 2 colonnes (pas étirés à la hauteur du voisin) */
@@ -72,7 +73,7 @@
                 <div><label class="lbl">Recherche</label><input class="inp" id="fq" placeholder="titre, pseudo…"></div>
                 <div><label class="lbl">Type</label><select class="inp" id="ftype"><option value="">Tous</option></select></div>
                 <div><label class="lbl">Rareté</label><select class="inp" id="frar"><option value="">Toutes</option></select></div>
-                <div><label class="lbl">Statut</label><select class="inp" id="fst"><option value="">Tous</option><option value="draft">Brouillon</option><option value="published">Publiée</option><option value="retired">Retirée</option><option value="rejected">Refusée</option></select></div>
+                <div><label class="lbl">Statut</label><select class="inp" id="fst"><option value="">Tous</option><option value="draft">Brouillon</option><option value="published">Publiée</option><option value="retired">Retirée</option><option value="rejected">Refusée</option><option value="avent">🎄 Exclusive Avent</option></select></div>
                 <div class="flex items-end text-xs text-slate-400" id="fcount"></div>
             </div>
             <div id="grid" class="flex flex-wrap gap-x-5 gap-y-7 justify-center"></div>
@@ -381,10 +382,10 @@
         </div>
     </aside>
 
-    <script src="/static/tcg/tcg-card.js"></script>
+    <script src="/static/tcg/tcg-card.js?v=21"></script>
     <script>
     const $ = (id) => document.getElementById(id);
-    const RAR = [], STATUS = { draft: 'Brouillon', published: 'Publiée', proposed: 'Proposée', rejected: 'Refusée', retired: 'Retirée' };
+    const RAR = [], STATUS = { draft: 'Brouillon', published: 'Publiée', proposed: 'Proposée', rejected: 'Refusée', retired: 'Retirée', avent: '🎄 Exclusive Avent' };
     let all = [], shown = 60, cur = null;
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -431,7 +432,7 @@
         const g = $('grid'); g.innerHTML = '';
         list.slice(0, shown).forEach(c => {
             const cell = document.createElement('div'); cell.className = 'cell';
-            cell.innerHTML = '<span class="st st-' + c.status + '">' + STATUS[c.status] + (c.minted ? ' · ' + c.minted + '/' + c.copies : '') + '</span>';
+            cell.innerHTML = '<span class="st st-' + c.status + '">' + STATUS[c.status] + (c.minted ? ' · ' + c.minted + (c.copies ? '/' + c.copies : ' ex.') : '') + '</span>';
             const el = TCG.render(c, { width: 190 });
             el.querySelectorAll('a').forEach(a => a.addEventListener('click', e => e.stopPropagation()));
             cell.appendChild(el); cell.addEventListener('click', () => openCard(c.id)); g.appendChild(cell);

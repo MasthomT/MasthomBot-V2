@@ -42,7 +42,7 @@ def _default_days() -> list:
     return out
 
 
-DEFAULT = {"enabled": True, "year": 2026, "hour": 10, "until": 26, "catch_up": True, "shuffle": True,
+DEFAULT = {"enabled": True, "year": 2026, "hour": 10, "until": 26, "catch_up": True, "shuffle": True, "exclusive": True,
            "complete": {"kind": "", "count": 1}, "days": _default_days()}     # plus de bonus 24/24 (retiré à la demande)
 
 
@@ -77,6 +77,7 @@ def clean_config(new: dict) -> dict:
     num = lambda v, lo, hi, d: max(lo, min(hi, int(v))) if str(v).strip().lstrip("-").isdigit() else d
     cfg["enabled"] = bool(new.get("enabled"))
     cfg["catch_up"] = bool(new.get("catch_up"))
+    cfg["exclusive"] = bool(new.get("exclusive"))
     cfg["shuffle"] = bool(new.get("shuffle"))
     cfg["year"] = num(new.get("year"), 2025, 2100, DEFAULT["year"])
     cfg["hour"] = num(new.get("hour"), 0, 23, 10)
@@ -195,6 +196,26 @@ async def _give(owner_id: str, name: str, d: dict) -> dict:
     return {"label": f"{n} × {nm}" if n > 1 else nm, "booster": True}
 
 
+async def exclusive_card(year: int) -> dict | None:
+    """La carte exclusive du calendrier (statut « avent », ref « avent-ANNÉE ») : offerte EN PLUS de la case du 24."""
+    async with get_db_connection() as db:
+        r = await (await db.execute("SELECT id, title FROM tcg_cards WHERE status = 'avent' AND ref = $1", (f"avent-{int(year)}",))).fetchone()
+    return dict(r) if r else None
+
+
+async def _give_exclusive(owner_id: str, name: str, year: int) -> dict | None:
+    c = await exclusive_card(year)
+    if not c:
+        return None
+    async with get_db_connection() as db:
+        if await (await db.execute("SELECT 1 FROM tcg_copies WHERE card_id = $1 AND owner_id = $2", (c["id"], owner_id))).fetchone():
+            return None                                  # une seule par viewer
+    async with B._lock:
+        async with get_db_connection() as db:
+            copy_id = await B._mint(db, c["id"], owner_id, name, SOURCE, True)
+    return (await B.copies_by_id([copy_id]) or [None])[0]
+
+
 async def claim(owner_id: str, login: str, day: int) -> dict:
     owner_id, day = str(owner_id), int(day)
     if not 1 <= day <= DAYS:
@@ -217,6 +238,12 @@ async def claim(owner_id: str, login: str, day: int) -> dict:
             await db.execute("INSERT INTO tcg_advent_claims (owner_id, owner_name, year, day, reward) VALUES ($1, $2, $3, $4, $5)",
                              (owner_id, name, int(cfg["year"]), day, got["label"]))
         logger.info(f"🎄 [TCG] {name} ouvre la case {day} du calendrier de l'Avent : {got['label']}.")
+        exclusive = None
+        if day == DAYS and cfg.get("exclusive"):         # le 24 : la carte exclusive du calendrier en plus
+            try:
+                exclusive = await _give_exclusive(owner_id, name, int(cfg["year"]))
+            except Exception as e:
+                logger.error(f"❌ [TCG] Avent, carte exclusive : {e}")
         bonus = None
         if st["claimed"] + 1 >= DAYS and cfg["complete"]["kind"]:
             bonus = await _give(owner_id, name, {"type": "booster", "kind": cfg["complete"]["kind"], "count": cfg["complete"]["count"]})
@@ -225,12 +252,14 @@ async def claim(owner_id: str, login: str, day: int) -> dict:
                 if await B._is_live():
                     msg = (f"🖕 {name} ouvre la case {day} du calendrier de l'Avent… et se prend un doigt d'honneur. Tu l'as sans doute mérité !"
                            if got.get("troll") else f"🎄 {name} ouvre la case {day} du calendrier de l'Avent : {got['label']} !")
+                    if exclusive:
+                        msg += f" … et la carte exclusive « {exclusive['title']} » 🎄✨"
                     if bonus:
                         msg += f" Calendrier complet : +{bonus['label']} en bonus 🎁"
                     await B._say(msg + " (fel-x.icu/avent)")
             except Exception as e:
                 logger.error(f"❌ [TCG] Avent, annonce : {e}")
-    return {"day": day, "reward": got["label"], "card": got.get("card"), "bonus": bonus and bonus["label"], "troll": bool(got.get("troll")),
+    return {"day": day, "reward": got["label"], "card": got.get("card"), "exclusive": exclusive, "bonus": bonus and bonus["label"], "troll": bool(got.get("troll")),
             "state": await state(owner_id), "boosters": await B.list_boosters(owner_id)}
 
 

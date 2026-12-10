@@ -42,6 +42,7 @@
             <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" id="enabled"> Calendrier actif</label>
             <label class="flex items-center gap-2 text-sm font-bold" title="Les cadeaux 1 à 23 sont répartis dans un ordre différent pour chaque viewer (le 24 reste le même pour tous)"><input type="checkbox" id="shuffle"> Cases mélangées par viewer</label>
             <label class="flex items-center gap-2 text-sm font-bold" title="Les cases des jours passés peuvent encore être ouvertes (sinon : seulement la case du jour)"><input type="checkbox" id="catch_up"> Cases passées rattrapables</label>
+            <label class="flex items-center gap-2 text-sm font-bold" title="En plus du cadeau du 24 : la carte exclusive « Noël chez Masthou », qu'on ne peut avoir QUE par le calendrier (une par viewer, exemplaires illimités, jamais dans un booster)"><input type="checkbox" id="exclusive"> 🎄 Carte exclusive en plus le 24</label>
             <div><label class="lbl">Année</label><input class="inp" type="number" id="year" min="2025" max="2100"></div>
             <div><label class="lbl">Ouverture chaque jour à (h)</label><input class="inp" type="number" id="hour" min="0" max="23"></div>
             <div><label class="lbl">Ouvrable jusqu'au (décembre)</label><input class="inp" type="number" id="until" min="24" max="31"></div>
@@ -63,7 +64,7 @@ function render(data) {
     $('stats').innerHTML = [['Viewers participants', st.people], ['Calendrier complet', st.complete],
         ['Cases ouvertes', Object.values(st.per_day).reduce((a, b) => a + b, 0)], ['Année', cfg.year]]
         .map(([l, v]) => `<div class="panel rounded-xl p-3"><span class="lbl">${l}</span><div class="text-2xl font-black text-white">${v}</div></div>`).join('');
-    $('enabled').checked = cfg.enabled; $('catch_up').checked = cfg.catch_up; $('shuffle').checked = cfg.shuffle !== false;
+    $('enabled').checked = cfg.enabled; $('catch_up').checked = cfg.catch_up; $('exclusive').checked = cfg.exclusive !== false; $('shuffle').checked = cfg.shuffle !== false;
     $('year').value = cfg.year; $('hour').value = cfg.hour; $('until').value = cfg.until;
     $('days').innerHTML = cfg.days.map((d, i) => `
         <div class="day ${i === 23 ? 'big' : ''}" data-i="${i}">
@@ -95,7 +96,7 @@ function sync(el) {
 }
 function read() {
     return {
-        enabled: $('enabled').checked, catch_up: $('catch_up').checked, shuffle: $('shuffle').checked, year: +$('year').value, hour: +$('hour').value, until: +$('until').value,
+        enabled: $('enabled').checked, catch_up: $('catch_up').checked, exclusive: $('exclusive').checked, shuffle: $('shuffle').checked, year: +$('year').value, hour: +$('hour').value, until: +$('until').value,
         complete: { kind: '', count: 1 },
         days: [...document.querySelectorAll('.day')].map(el => ({
             type: el.querySelector('.t').value, kind: el.querySelector('.k').value, count: +el.querySelector('.c').value || 1,

@@ -156,6 +156,8 @@
   function plaque(card) {
     const d = card.obtained_at ? new Date(card.obtained_at) : null;
     const when = d && !isNaN(d) ? String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + '.' + d.getFullYear() : '';
+    if (card.status === 'avent')        // exclusive du calendrier de l'Avent : n° d'édition au lieu de la date
+      return '<span class="tcg-plaque"><b>' + esc(card.owner || 'Édition Noël') + '</b><i>' + (card.serial ? 'N° ' + card.serial + ' · ' : '') + 'Avent ' + aventYear(card) + '</i></span>';
     return card.owner
       ? '<span class="tcg-plaque"><b>' + esc(card.owner) + '</b><i>' + (when ? 'Depuis le ' + when : 'Propriétaire') + '</i></span>'
       : '<span class="tcg-plaque free"><b>Sans maître</b><i>attend son élu</i></span>';
@@ -177,10 +179,12 @@
   let ROSE = '';
   for (let i = 0; i < 36; i++) ROSE += '<ellipse cx="315" cy="250" rx="205" ry="64" transform="rotate(' + (i * 5) + ' 315 250)"/>';
   for (let i = 0; i < 24; i++) ROSE += '<ellipse cx="315" cy="250" rx="150" ry="38" transform="rotate(' + (i * 7.5 + 3) + ' 315 250)"/>';
+  const aventYear = (card) => (String(card.ref || '').match(/\d{4}/) || [new Date().getFullYear()])[0];
   function cert(card) {
     defs();
     const first = card.owner ? [{ name: card.owner, since: card.obtained_at }] : [];
-    const strip = 'FEL-X · 1 OF 1 · AUTHENTIQUE · '.repeat(9);
+    const xm = card.status === 'avent';
+    const strip = (xm ? 'FEL-X · CALENDRIER DE L\'AVENT · EXCLUSIVITÉ · ' : 'FEL-X · 1 OF 1 · AUTHENTIQUE · ').repeat(9);
     return '<div class="tcg-cert"><svg class="cert-bg" viewBox="0 0 630 880" preserveAspectRatio="none">'
       + '<defs><path id="certRing" d="M315 250 m-90 0 a90 90 0 1 1 180 0 a90 90 0 1 1 -180 0"/>'
       + '<linearGradient id="certStrip" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6b5424"/><stop offset=".25" stop-color="#f3dc9c"/><stop offset=".5" stop-color="#9fe8ff"/><stop offset=".65" stop-color="#f3dc9c"/><stop offset=".85" stop-color="#ffb3ec"/><stop offset="1" stop-color="#6b5424"/></linearGradient>'
@@ -192,19 +196,20 @@
       + '<circle cx="315" cy="250" r="128" fill="url(#tcgGoldGlow)"/>'
       + '<circle cx="315" cy="250" r="112" fill="url(#certDisc)" stroke="#5a4214" stroke-width="2"/>'
       + '<circle cx="315" cy="250" r="104" fill="none" stroke="#fff4d6" stroke-opacity=".6" stroke-width="1.2"/>'
-      + '<text font-family="Cinzel, serif" font-size="13" font-weight="800" letter-spacing="3.4" fill="#3a2a0a"><textPath href="#certRing">✦ FEL-X ✦ CERTIFICAT D\'ORIGINE ✦ EXEMPLAIRE UNIQUE ✦ 1 OF 1</textPath></text>'
+      + '<text font-family="Cinzel, serif" font-size="13" font-weight="800" letter-spacing="3.4" fill="#3a2a0a"><textPath href="#certRing">' + (xm ? '✦ FEL-X ✦ CALENDRIER DE L\'AVENT ✦ ÉDITION NOËL ' + aventYear(card) : '✦ FEL-X ✦ CERTIFICAT D\'ORIGINE ✦ EXEMPLAIRE UNIQUE ✦ 1 OF 1') + '</textPath></text>'
       + '<circle cx="315" cy="250" r="74" fill="#050506" stroke="#3a2a0a" stroke-width="3"/><circle cx="315" cy="250" r="69" fill="none" stroke="#e6c77d" stroke-opacity=".7" stroke-width="1.4"/>'
       + '<g transform="translate(315 258) scale(.6) translate(-250 -231)">' + felixFace('#f2d27a') + '</g>'
       + '<path d="M150 486 H285 M345 486 H480" stroke="url(#tcgGold)" stroke-width="1.6"/><path d="M315 477 L324 486 L315 495 L306 486 Z" fill="url(#tcgGold)"/><circle cx="292" cy="486" r="2.5" fill="#e6c77d"/><circle cx="338" cy="486" r="2.5" fill="#e6c77d"/>'
       + '<rect x="22" y="110" width="9" height="660" rx="3" fill="url(#certStrip)" opacity=".85"/>'
       + '<text transform="translate(29 770) rotate(-90)" font-family="JetBrains Mono, monospace" font-size="6.2" letter-spacing="1" fill="#1a1408" opacity=".75">' + strip + '</text>'
       + '</svg><div class="tcg-lux"></div>'
-      + '<div class="cert-in"><div class="cert-head">Certificat d\'authenticité</div>'
+      + '<div class="cert-in"><div class="cert-head">' + (xm ? 'Certificat de Noël' : 'Certificat d\'authenticité') + '</div>'
       + '<div class="cert-title">' + esc(card.title) + '</div>'
-      + '<div class="cert-sub">' + esc(TYPES[card.type] || card.type || '') + ' · créée le ' + fdate(card.published_at || card.created_at) + '</div>'
+      + '<div class="cert-sub">' + (xm ? 'Exclusivité du calendrier de l\'Avent · case du 24 décembre ' + aventYear(card)
+                                       : esc(TYPES[card.type] || card.type || '') + ' · créée le ' + fdate(card.published_at || card.created_at)) + '</div>'
       + '<div class="cert-own cert-lin-body">' + lineage(first) + '</div>'
       + '<div class="cert-sign"><b>Masthou</b><i>Signature du créateur</i></div>'
-      + '<div class="cert-foot">N° FX-' + String(card.id || 0).padStart(4, '0') + '-1/1</div></div>'
+      + '<div class="cert-foot">' + (xm ? 'N° FX-AVENT-' + aventYear(card) + (card.serial ? '-' + String(card.serial).padStart(3, '0') : '') : 'N° FX-' + String(card.id || 0).padStart(4, '0') + '-1/1') + '</div></div>'
       + '<button class="tcg-flipbtn" type="button" aria-label="Retourner la carte" title="Retourner la carte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7"/><path d="M20 4v4.7h-4.7"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.3"/><path d="M4 20v-4.7h4.7"/></svg></button></div>';
   }
   function flippable(el, card) {
@@ -223,6 +228,14 @@
     });
   }
 
+  // flocon (pastille « Exclusive » de la carte du calendrier de l'Avent) et neige qui tombe dessus
+  const XMAS_GEM = '<path d="M11 2h2v4.2l2.3-1.6 1.1 1.6L13 8.7V11h2.3l2.5-3.4 1.6 1.1-1.6 2.3H22v2h-4.2l1.6 2.3-1.6 1.1-2.5-3.4H13v2.3l3.4 2.5-1.1 1.6L13 17.8V22h-2v-4.2l-2.3 1.6-1.1-1.6 3.4-2.5V13H8.7l-2.5 3.4-1.6-1.1L6.2 13H2v-2h4.2L4.6 8.7l1.6-1.1L8.7 11H11V8.7L7.6 6.2l1.1-1.6L11 6.2z"/>';
+  function snow() {
+    let out = '<div class="tcg-embers tcg-snow">';
+    for (let i = 0; i < 22; i++) out += '<i style="left:' + (2 + (i * 47) % 96) + '%;--d:' + (6 + (i * 7) % 7) + 's;--dl:-' + ((i * 11) % 12) + 's;--x:' + (((i * 29) % 25) - 12) + 'px;--s:' + (2 + (i % 4)) + 'px"></i>';
+    return out + '</div>';
+  }
+
   // braises d'or qui montent du bas des 1 of 1 (animées seulement en grand)
   function embers() {
     let out = '<div class="tcg-embers">';
@@ -235,7 +248,8 @@
     const r = RAR[card.rarity] ? card.rarity : 'base';
     const el = document.createElement('div');
     const fa = card.variant === 'fullart' || r === 'unique';     // une 1 of 1 est toujours en full art
-    el.className = 'tcg r-' + r + ' t-' + (TYPES[card.type] ? card.type : 'moment') + (opts.locked ? ' locked' : '') + (card.foil ? ' foil' : '') + (fa ? ' fullart' : '');
+    const xm = card.status === 'avent';     // exclusive du calendrier de l'Avent : habillage 1 of 1 version Noël
+    el.className = 'tcg r-' + r + ' t-' + (TYPES[card.type] ? card.type : 'moment') + (opts.locked ? ' locked' : '') + (card.foil ? ' foil' : '') + (fa ? ' fullart' : '') + (xm ? ' avent' : '');
     if (opts.width) el.style.setProperty('--w', opts.width + 'px');
     if ((opts.width || 270) >= 260) el.classList.add('big');      // carte en grand : le cadre des Mythiques / 1 of 1 tourne (fixe dans les grilles)
     const max = card.copies || 0;
@@ -246,7 +260,7 @@
     const info = (card.info || []).slice(0, 2).map(i => '<div><span>' + esc(i[0]) + '</span><b>' + esc(i[1]) + '</b></div>').join('');
     el.innerHTML = '<div class="tcg-face"><div class="tcg-in">' + (fa ? bleed(card) : '')
       + '<div class="tcg-top"><span class="tcg-type"><svg viewBox="0 0 24 24" fill="currentColor">' + (TICON[card.type] || TICON.moment) + '</svg>' + esc(TYPES[card.type] || card.type) + '</span>'
-      + '<span class="tcg-rar"><svg viewBox="0 0 24 24" fill="currentColor">' + GEM[r] + '</svg>' + RAR[r].name + '</span></div>'
+      + '<span class="tcg-rar"><svg viewBox="0 0 24 24" fill="currentColor">' + (xm ? XMAS_GEM : GEM[r]) + '</svg>' + (xm ? 'Exclusive' : RAR[r].name) + '</span></div>'
       + '<div class="tcg-title" title="' + esc(card.title) + '">' + esc(card.title) + '</div>'
       + '<div class="tcg-sub">' + (fa ? '<span class="tcg-fa">Full Art</span>' : '') + esc(card.subtitle) + '</div>'
       + '<div class="tcg-art">' + (fa ? '' : art(card)) + (card.foil ? '<span class="tcg-fbadge">✦ Brillante</span>' : '') + '</div>'
@@ -255,14 +269,14 @@
       + (card.link && /^https:\/\//.test(card.link) ? '<a class="tcg-act" href="' + esc(card.link) + '" target="_blank" rel="noopener">' + esc(card.link_label || 'Voir') + '</a>' : '')
       + '<div class="tcg-foot">'
       + '<div class="tcg-stat" style="color:#ff9a6a">' + SWORD + '<div><small>ATTAQUE</small><b style="color:#fff">' + (+card.attack || 0) + '</b></div></div>'
-      + (r === 'unique' ? '<div class="tcg-ser"><span class="tcg-seal"><b>1</b><i>OF</i><b>1</b></span>' + plaque(card) + '</div>'
+      + (r === 'unique' ? '<div class="tcg-ser">' + (xm ? '<span class="tcg-seal"><b>24</b><i>DÉC.</i></span>' : '<span class="tcg-seal"><b>1</b><i>OF</i><b>1</b></span>') + plaque(card) + '</div>'
          : '<div class="tcg-ser">' + (special ? '<span class="tcg-spec">★ ' + special + '</span>' : '') + esc(ser) + (card.owner ? '<em>' + esc(card.owner) + '</em>' : '') + '</div>')
       + '<div class="tcg-stat def" style="color:#7ec8ff"><div><small>DÉFENSE</small><b style="color:#fff">' + (+card.defense || 0) + '</b></div>' + SHIELD + '</div>'
       + '</div>'
       + (r === 'unique' && card.signature ? '<div class="tcg-sig">' + esc(card.signature) + '</div>' : '')
       + (r === 'unique' ? '<div class="tcg-autog">Masthou</div>' : '')      // 1 of 1 : signée à l'or par Masthou
       + '</div>' + (r === 'unique' ? '<i class="tcg-orn tl"></i><i class="tcg-orn tr"></i><i class="tcg-orn bl"></i><i class="tcg-orn br"></i>'
-        + '<div class="tcg-lux"></div>' + embers() + '<button class="tcg-flipbtn" type="button" aria-label="Retourner la carte" title="Retourner la carte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7"/><path d="M20 4v4.7h-4.7"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.3"/><path d="M4 20v-4.7h4.7"/></svg></button>' : '') + '</div>' + (r === 'unique' ? cert(card) : '') + '<div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' + glitter(card) : '');
+        + '<div class="tcg-lux"></div>' + (xm ? snow() : embers()) + '<button class="tcg-flipbtn" type="button" aria-label="Retourner la carte" title="Retourner la carte"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7"/><path d="M20 4v4.7h-4.7"/><path d="M20 12a8 8 0 0 1-13.7 5.6L4 15.3"/><path d="M4 20v-4.7h4.7"/></svg></button>' : '') + '</div>' + (r === 'unique' ? cert(card) : '') + '<div class="tcg-glare"></div><div class="tcg-holo"></div><div class="tcg-spark"></div>' + (card.foil ? '<div class="tcg-foil"></div>' + glitter(card) : '');
     if (opts.tilt !== false) tilt(el);
     sound(el, card);
     if (r === 'unique') flippable(el, card);
