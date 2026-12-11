@@ -376,7 +376,7 @@ class MasthbotTwitch(ChatCommandsMixin, TimersMixin, commands.Bot):
             if custom_bot_name and custom_bot_name.strip():
                 triggers.append(custom_bot_name.lower().strip())
 
-            content_lower = message.content.lower().replace("mastho2felix", "")
+            content_lower = re.sub(r"mastho[12]felix", "", message.content.lower())
             
             is_mentioned = False
             for t in triggers:

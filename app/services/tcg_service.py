@@ -252,7 +252,7 @@ async def _command_rows() -> list:
         sound = str(resp.get("sound") or "").strip() if isinstance(resp, dict) else ""
         if not sound or sound.casefold() in COMMAND_SOUND_SKIP or "/" in sound or ".." in sound:
             continue
-        text = re.sub(r"\bmastho2\w+", "", str(resp.get("text") or "")).replace("{username}", "toi").replace("{input}", "…")
+        text = re.sub(r"\bmastho[12]\w+", "", str(resp.get("text") or "")).replace("{username}", "toi").replace("{input}", "…")
         out.append({**r, "sound": sound, "text": re.sub(r"\s+", " ", text).strip()})
     return out
 
@@ -1104,7 +1104,7 @@ async def sync_all() -> dict:
             k, r = e["id"], emote_rarity(e)
             kind = EMOTE_KIND.get(e.get("tier") if e.get("emote_type") == "subscriptions" else e.get("emote_type"), "Emote")
             anim = "animated" in (e.get("format") or [])
-            name = e["name"][len("mastho2"):] if e["name"].startswith("mastho2") and len(e["name"]) > 7 else e["name"]
+            name = e["name"][7:] if re.match(r"mastho[12]\w", e["name"]) else e["name"]      # préfixe des emotes de la chaîne (mastho1, avant mastho2)
             cards.append(dict(
                 type="emote", ref=k, title=name, subtitle=f"Emote {kind.lower()}" + (" · animée" if anim else ""),
                 image=f"https://static-cdn.jtvnw.net/emoticons/v2/{k}/{'animated' if anim else 'static'}/dark/3.0",
