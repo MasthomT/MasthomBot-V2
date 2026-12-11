@@ -962,6 +962,11 @@ async def sync_all() -> dict:
             users = await _users(s, [c["creator_id"] for c in clips])
             sync_state["step"] = "Viewers (followers qui ont déjà parlé)…"
             viewer_cards = await _viewer_cards(s, bid)
+            try:                                    # les Clippers aussi doivent suivre la chaîne
+                follow_ids = {f["user_id"] for f in await _paged(s, "channels/followers", [("broadcaster_id", bid)])}
+            except Exception as e:
+                logger.warning(f"⚠️ [TCG] Followers indisponibles ({e}) : Clippers non filtrés cette fois.")
+                follow_ids = None
             sync_state["step"] = "Streamers partenaires…"
             partners = await _partner_streamers(s)
             sync_state["step"] = "Emotes de la chaîne…"
@@ -999,6 +1004,8 @@ async def sync_all() -> dict:
         by = {}
         for c in clips:
             if c["creator_id"] == bid:      # le streamer a déjà sa carte Streamer
+                continue
+            if follow_ids is not None and c["creator_id"] not in follow_ids:     # plus (ou pas) follower : pas de carte Clipper
                 continue
             b = by.setdefault(c["creator_id"], {"name": c["creator_name"], "clips": [], "views": 0})
             b["clips"].append(c); b["views"] += c.get("view_count", 0)

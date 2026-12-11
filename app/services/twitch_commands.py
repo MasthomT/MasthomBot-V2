@@ -164,6 +164,7 @@ class ChatCommandsMixin:
         clip_title = None
         clip_url = None
         clip_broadcaster = None
+        clip_broadcaster_id = None
 
         # Si on a un slug direct, on récupère les infos
         if resolved_slug and "/" not in resolved_slug:
@@ -179,8 +180,24 @@ class ChatCommandsMixin:
                             clip_title = c.get("title", "")
                             clip_url = c.get("url", f"https://clips.twitch.tv/{resolved_slug}")
                             clip_broadcaster = c.get("broadcaster_name", "")
+                            clip_broadcaster_id = str(c.get("broadcaster_id") or "")
             except Exception as e:
                 logger.warning(f"⚠️ [PLAY] Impossible de récupérer les infos du clip : {e}")
+
+        # Clip d'une AUTRE chaîne : le lecteur « replay » affiche toujours Masthou (nom + photo).
+        # On le joue en shoutout, avec le nom et la photo de la chaîne du clip.
+        if clip_broadcaster_id and clip_broadcaster_id != str(settings.TWITCH_BROADCASTER_ID):
+            try:
+                async with session.post(f"{settings.OVERLAY_NODE_URL}/api/shoutout",
+                                        json={"target": clip_broadcaster_id, "slug": resolved_slug}) as _:
+                    pass
+                logger.info(f"▶️ [PLAY] Clip de {clip_broadcaster} : joué en shoutout (nom et photo de sa chaîne).")
+                reply = await syscmd_msg("play", "clip_playing", title=clip_title or "", url=clip_url or "", broadcaster=clip_broadcaster)
+                if reply:
+                    await safe_send(ctx.channel, reply)
+            except Exception as e:
+                logger.error(f"❌ [PLAY ERROR] clip d'une autre chaîne : {e}")
+            return
 
         try:
             payload = {"slug": resolved_slug or slug, "query": query}

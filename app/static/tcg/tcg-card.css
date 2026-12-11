@@ -405,8 +405,8 @@
   outline: 1px solid #e6c77d; outline-offset: -3px; clip-path: none; border-radius: 2px; letter-spacing: .35em; }
 .tcgb.k-god .tcgb-foot { color: #b9a77a; }
 .tcgb.k-god .tcgb-shine { background: linear-gradient(105deg, transparent 44%, #fff3d522 50%, transparent 56%); background-size: 300% 100%; animation-duration: 6s; }
-.tcgb.k-god .tcgb-pack { filter: drop-shadow(0 calc(var(--w) * .06) calc(var(--w) * .09) #000) drop-shadow(0 0 calc(var(--w) * .05) #e6c77d55); }
-.tcgb-pack { position: absolute; inset: 0; filter: drop-shadow(0 calc(var(--w) * .06) calc(var(--w) * .09) #000d) drop-shadow(0 0 calc(var(--w) * .07) color-mix(in srgb, var(--k) 40%, transparent)); }
+.tcgb.k-god .tcgb-pack { filter: drop-shadow(0 calc(var(--w) * .06) calc(var(--w) * .09) #000); }
+.tcgb-pack { position: absolute; inset: 0; filter: drop-shadow(0 calc(var(--w) * .06) calc(var(--w) * .09) #000d); }     /* pas d'aura colorée : elle sortait rectangulaire (OBS) */
 /* deux copies du sachet : le corps et la bande du haut, séparées par une ligne déchirée irrégulière */
 .tcgb-layer { position: absolute; inset: 0; will-change: transform;
   -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) bottom / calc(var(--w) * .05) 51% repeat-x,
@@ -647,3 +647,7 @@
 .tcg.r-unique.avent .tcg-bleed::after { background: linear-gradient(180deg, #000a 0%, #0000 24%, #0000 70%, #000b 84%, #000e 100%); }   /* le voile sombre commence sous Félix */
 .tcg.r-unique.avent .tcg-bleed .cover { background-position: center 30%; }
 .tcg.r-unique.avent .tcg-flavor { text-shadow: 0 1px 2px #000, 0 0 .6em #000; }
+/* titre des Full Art plus lisible sur un ciel clair (aurore, lumières) */
+.tcg.fullart .tcg-title { text-shadow: 0 .06em .12em #000, 0 0 .45em #000, 0 0 1em #000d; }
+.tcg.fullart .tcg-sub { text-shadow: 0 .05em .1em #000, 0 0 .5em #000, 0 0 .9em #000c; }
+.tcg.fullart:not(.avent) .tcg-bleed::after { background: linear-gradient(180deg, #000d 0%, #0009 13%, #0000 30%, #0000 48%, #000c 70%, #000e 100%); }

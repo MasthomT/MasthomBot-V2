@@ -632,7 +632,15 @@ async def binder(owner_id: str) -> list:
     async with get_db_connection() as db:
         totals, owned = await _series_counts(db, owner_id)
         done = {r["series"] for r in await (await db.execute("SELECT series FROM tcg_series_done WHERE owner_id = $1", (str(owner_id),))).fetchall()}
-    return [{"key": k, "name": name, "total": totals[k], "ids": sorted(owned.get(k, [])), "done": k in done}
+        # numéro de chaque carte dans sa série : de la plus rare (n° 1) à la plus basique, puis par ordre de création
+        # à rareté égale. On ne renvoie que ceux des cartes possédées.
+        num, seen = {}, {}
+        for r in await (await db.execute(f"SELECT {T.SERIES_SQL} AS s, c.id FROM tcg_cards c WHERE c.status = 'published' "
+                                         "ORDER BY array_position(ARRAY['unique','mythique','legendaire','epique','rare','commune','base'], c.rarity) NULLS LAST, c.id")).fetchall():
+            seen[r["s"]] = seen.get(r["s"], 0) + 1
+            num[r["id"]] = seen[r["s"]]
+    return [{"key": k, "name": name, "total": totals[k], "ids": sorted(owned.get(k, [])), "done": k in done,
+             "nums": {str(i): num[i] for i in owned.get(k, []) if i in num}}
             for k, name in T.SERIES.items() if totals.get(k)]
 
 
@@ -1539,10 +1547,17 @@ async def open_on_stream(user_id: str, display: str, booster_id: int | None = No
     except ValueError:
         await _say(f"@{display} tu n'as aucun booster à ouvrir. Ils se gagnent avec la récompense de points de chaîne, le podium, les subs et les bits !")
         return
+    try:
+        left = len(await list_boosters(user_id))
+    except Exception:
+        left = None
+    rest = "" if left is None else (" C'était ton dernier booster !" if left == 0 else f" Il t'en reste {left}.")
     if res.get("secret_from"):
         was = res.pop("secret_from")
         god_reveal(res["owner"] or display, was)
-        await _say(f"🌈✨ GOD PACK !!! @{display} ouvre son {KINDS.get(was, {}).get('name', 'booster')}… il cachait un God Pack : que des Mythiques, et peut-être une 1 of 1 !")
+        await _say(f"🌈✨ GOD PACK !!! @{display} ouvre son {KINDS.get(was, {}).get('name', 'booster')}… il cachait un God Pack : que des Mythiques, et peut-être une 1 of 1 !{rest}")
+    else:
+        await _say(f"🃏 @{display} ouvre son {res['booster']['name']} à l'écran !{rest}")
     res.pop("secret_from", None)
     overlay["seq"] += 1
     overlay["queue"].append({"id": overlay["seq"], **res})

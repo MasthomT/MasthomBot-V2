@@ -373,6 +373,37 @@ async def api_advent_claim(body: AdventClaim, identity: ViewerIdentity = Depends
     return res
 
 
+_diag_last: dict = {}
+
+
+@public_router.post("/api/tcg/advent/diag")
+async def api_advent_diag(request: Request):
+    """Rapport envoyé par la page fel-x.icu/avent quand elle reste vide ou plante chez un viewer (lu dans les logs du bot)."""
+    import json, logging, time
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[0].strip()
+    now = time.time()
+    if now - _diag_last.get(ip, 0) < 20:          # pas plus d'un rapport toutes les 20 s par visiteur
+        return {"ok": True}
+    _diag_last[ip] = now
+    if len(_diag_last) > 2000:
+        _diag_last.clear()
+    try:
+        raw = (await request.body())[:3000].decode("utf-8", "replace")
+        data = json.loads(raw) if raw else {}
+    except Exception:
+        data = {"brut": raw[:300] if "raw" in locals() else ""}
+    ident = None
+    try:
+        from app.core.viewer_auth import get_viewer
+        ident = await get_viewer(request)
+    except Exception:
+        pass
+    who = (ident.login or ident.user_id) if ident else "non connecté"
+    ua = (request.headers.get("user-agent") or "")[:160]
+    logging.getLogger("masthbot.tcg").warning(f"🩺 [AVENT DIAG] {who} : {json.dumps(data, ensure_ascii=False)[:1500]} | {ua}")
+    return {"ok": True}
+
+
 @admin_router.get("/admin/tcg/avent", response_class=HTMLResponse)
 async def admin_advent_page(request: Request):
     return templates.TemplateResponse(request=request, name="admin/tcg_advent.html")

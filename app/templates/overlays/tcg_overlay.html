@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>TCG Fel-X — overlay</title>
-<link rel="stylesheet" href="/static/tcg/tcg-card.css?v=21">
+<link rel="stylesheet" href="/static/tcg/tcg-card.css?v=23">
 <style>
   html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; font-family: 'Kanit', sans-serif; color: #fff; }
   /* drop : une carte face cachée qui rayonne de sa rareté, à droite de l'écran */
@@ -57,7 +57,6 @@
   .inlight { position: absolute; left: 4%; right: 4%; top: 3%; height: 46%; z-index: 3; pointer-events: none; opacity: 0; border-radius: 6px 6px 40% 40%;
     background: radial-gradient(ellipse 70% 90% at 50% 0%, #fff 0%, color-mix(in srgb, var(--c2) 80%, transparent) 18%, color-mix(in srgb, var(--c) 45%, transparent) 45%, transparent 75%);
     animation: bIn var(--T) ease-out forwards; }
-  .packz.lit .tcgb { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--c) 70%, transparent)) drop-shadow(0 0 30px color-mix(in srgb, var(--c) 35%, transparent)); transition: filter .6s; }
   @keyframes bRays { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.15) rotate(-8deg); } 25% { opacity: .6; } 70% { opacity: .45; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1.1) rotate(8deg); } }
   @keyframes bRays2 { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.15) rotate(10deg); } 30% { opacity: .5; } 100% { opacity: 0; transform: translate(-50%, -50%) scale(1.2) rotate(-12deg); } }
   @keyframes bBeam { 0% { opacity: 0; transform: translate(-50%, -100%) scaleY(.1); transform-origin: 50% 100%; } 25% { opacity: .55; transform: translate(-50%, -100%) scaleY(1); } 70% { opacity: .45; } 100% { opacity: 0; transform: translate(-50%, -100%) scaleY(1.15); } }

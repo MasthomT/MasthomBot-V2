@@ -247,16 +247,10 @@ async def claim(owner_id: str, login: str, day: int) -> dict:
         bonus = None
         if st["claimed"] + 1 >= DAYS and cfg["complete"]["kind"]:
             bonus = await _give(owner_id, name, {"type": "booster", "kind": cfg["complete"]["kind"], "count": cfg["complete"]["count"]})
-        if d["today"] or bonus:
+        if d["today"] and got.get("troll"):      # seul le doigt d'honneur est annoncé dans le t'chat (les autres cases restent discrètes)
             try:
                 if await B._is_live():
-                    msg = (f"🖕 {name} ouvre la case {day} du calendrier de l'Avent… et se prend un doigt d'honneur. Tu l'as sans doute mérité !"
-                           if got.get("troll") else f"🎄 {name} ouvre la case {day} du calendrier de l'Avent : {got['label']} !")
-                    if exclusive:
-                        msg += f" … et la carte exclusive « {exclusive['title']} » 🎄✨"
-                    if bonus:
-                        msg += f" Calendrier complet : +{bonus['label']} en bonus 🎁"
-                    await B._say(msg + " (fel-x.icu/avent)")
+                    await B._say(f"🖕 {name} ouvre la case {day} du calendrier de l'Avent… et se prend un doigt d'honneur. Tu l'as sans doute mérité ! (fel-x.icu/avent)")
             except Exception as e:
                 logger.error(f"❌ [TCG] Avent, annonce : {e}")
     return {"day": day, "reward": got["label"], "card": got.get("card"), "exclusive": exclusive, "bonus": bonus and bonus["label"], "troll": bool(got.get("troll")),
