@@ -17,7 +17,7 @@ from app.services import tcg_service as T
 logger = logging.getLogger("masthbot.tcg")
 SOURCE = "calendrier de l'Avent"
 DAYS = 24
-TYPES = ("booster", "shards", "card", "troll")
+TYPES = ("booster", "shards", "card", "troll", "coal")
 CARD_RARITIES = ("base", "commune", "rare", "epique", "legendaire", "mythique")     # jamais de 1 of 1 (God Packs seulement)
 _lock = asyncio.Lock()
 
@@ -113,6 +113,47 @@ def plan(cfg: dict, owner_id: str) -> list:
     return idx + [DAYS - 1]
 
 
+SPECIAL_LABELS = {"troll": "Un doigt d'honneur", "coal": "Un morceau de charbon"}
+
+
+def plan_for(cfg: dict, owner_id: str, opened: dict) -> list:
+    """Comme plan(), mais le doigt d'honneur et le charbon tombent toujours sur une case encore fermée (cases 1 à 23),
+    tirée au hasard pour ce viewer, tant qu'il ne les a pas eus ; une fois reçus, ils ne reviennent plus.
+    opened = {jour: libellé reçu}. Le 24 ne bouge jamais."""
+    p = plan(cfg, owner_id)
+    if not cfg.get("shuffle", True):
+        return p
+    received = list(opened.values())
+    specials, pending, done = set(), [], []
+    for slot, d in enumerate(cfg["days"][:DAYS - 1]):
+        lab = SPECIAL_LABELS.get(d.get("type"))
+        if not lab:
+            continue
+        specials.add(slot)
+        if lab in received:                  # déjà eu (une fois par case de ce type)
+            received.remove(lab); done.append(slot)
+        else:
+            pending.append(slot)
+    taken = set()
+    for slot in pending:                     # pas encore eu : sur une case fermée tirée au hasard (choix fixe tant qu'elle reste fermée)
+        order = list(range(1, DAYS))
+        random.Random(f"avent-{cfg['year']}-{owner_id}-special-{slot}").shuffle(order)
+        day = next((n for n in order if n not in opened and n not in taken), None)
+        if day is None:
+            continue
+        taken.add(day)
+        i, j = p.index(slot), day - 1
+        p[i], p[j] = p[j], p[i]
+    for slot in done:                        # déjà eu : s'il est encore derrière une case fermée, un cadeau normal prend sa place
+        i = p.index(slot)
+        if (i + 1) in opened:
+            continue
+        j = next((k for k in range(DAYS - 1) if (k + 1) in opened and p[k] not in specials), None)
+        if j is not None:
+            p[i], p[j] = p[j], p[i]
+    return p
+
+
 def _opens_at(cfg: dict, day: int) -> datetime:
     return datetime(int(cfg["year"]), 12, day, int(cfg["hour"]), tzinfo=B.PARIS)
 
@@ -131,6 +172,8 @@ async def label(d: dict) -> str:
         return f"{d['count']} éclats"
     if d["type"] == "troll":
         return "Un doigt d'honneur"
+    if d["type"] == "coal":
+        return "Un morceau de charbon"
     if d["type"] == "card":
         return f"Carte {_rname(d.get('rarity') or 'rare')}"
     name = B.KINDS.get(d.get("kind"), {}).get("name", "Booster")
@@ -171,6 +214,13 @@ async def _give(owner_id: str, name: str, d: dict) -> dict:
     """Donne le contenu d'une case. Renvoie {label, card?}."""
     if d["type"] == "troll":                  # rien à gagner : juste un doigt d'honneur en plein écran
         return {"label": "Un doigt d'honneur", "troll": True}
+    if d["type"] == "coal":                   # tu as été vilain : un morceau de charbon… qui vaut quand même quelques éclats
+        n = max(1, int(d.get("count") or 1))
+        async with get_db_connection() as db:
+            await db.execute("INSERT INTO tcg_shards (owner_id, owner_name, shards) VALUES ($1, $2, $3) ON CONFLICT (owner_id) DO UPDATE "
+                             "SET shards = tcg_shards.shards + EXCLUDED.shards, owner_name = EXCLUDED.owner_name, updated_at = now()",
+                             (owner_id, name, n))
+        return {"label": "Un morceau de charbon", "coal": n}
     if d["type"] == "shards":
         async with get_db_connection() as db:
             await db.execute("INSERT INTO tcg_shards (owner_id, owner_name, shards) VALUES ($1, $2, $3) ON CONFLICT (owner_id) DO UPDATE "
@@ -233,7 +283,10 @@ async def claim(owner_id: str, login: str, day: int) -> dict:
         if not d["claimable"]:
             raise ValueError("Trop tard pour cette case : le calendrier est terminé." if st["closed"] else "Cette case ne peut plus être ouverte.")
         name = await _name(owner_id, login)
-        got = await _give(owner_id, name, cfg["days"][plan(cfg, owner_id)[day - 1]])
+        async with get_db_connection() as db:
+            opened = {r["day"]: r["reward"] for r in await (await db.execute(
+                "SELECT day, reward FROM tcg_advent_claims WHERE owner_id = $1 AND year = $2", (owner_id, int(cfg["year"])))).fetchall()}
+        got = await _give(owner_id, name, cfg["days"][plan_for(cfg, owner_id, opened)[day - 1]])
         async with get_db_connection() as db:
             await db.execute("INSERT INTO tcg_advent_claims (owner_id, owner_name, year, day, reward) VALUES ($1, $2, $3, $4, $5)",
                              (owner_id, name, int(cfg["year"]), day, got["label"]))
@@ -247,13 +300,17 @@ async def claim(owner_id: str, login: str, day: int) -> dict:
         bonus = None
         if st["claimed"] + 1 >= DAYS and cfg["complete"]["kind"]:
             bonus = await _give(owner_id, name, {"type": "booster", "kind": cfg["complete"]["kind"], "count": cfg["complete"]["count"]})
+        troll_n = (list(opened.values()).count(SPECIAL_LABELS["troll"]) + 1) if got.get("troll") else 0     # 1er ou 2e doigt d'honneur
         if d["today"] and got.get("troll"):      # seul le doigt d'honneur est annoncé dans le t'chat (les autres cases restent discrètes)
             try:
                 if await B._is_live():
-                    await B._say(f"🖕 {name} ouvre la case {day} du calendrier de l'Avent… et se prend un doigt d'honneur. Tu l'as sans doute mérité ! (fel-x.icu/avent)")
+                    if troll_n >= 2:
+                        await B._say(f"🖕🖕 {name} ouvre la case {day} du calendrier de l'Avent… et se prend un DEUXIÈME doigt d'honneur. Et bien oui, j'ai deux mains, tu croyais quoi ? (fel-x.icu/avent)")
+                    else:
+                        await B._say(f"🖕 {name} ouvre la case {day} du calendrier de l'Avent… et se prend un doigt d'honneur. Tu l'as sans doute mérité ! (fel-x.icu/avent)")
             except Exception as e:
                 logger.error(f"❌ [TCG] Avent, annonce : {e}")
-    return {"day": day, "reward": got["label"], "card": got.get("card"), "exclusive": exclusive, "bonus": bonus and bonus["label"], "troll": bool(got.get("troll")),
+    return {"day": day, "reward": got["label"], "card": got.get("card"), "exclusive": exclusive, "bonus": bonus and bonus["label"], "troll": troll_n, "coal": got.get("coal") or 0,
             "state": await state(owner_id), "boosters": await B.list_boosters(owner_id)}
 
 

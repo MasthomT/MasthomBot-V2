@@ -48,7 +48,7 @@
             <div><label class="lbl">Ouvrable jusqu'au (décembre)</label><input class="inp" type="number" id="until" min="24" max="31"></div>
         </div>
 
-        <p class="text-xs text-slate-400 mb-3"><b>Cases mélangées</b> : les 23 premiers cadeaux ci-dessous sont répartis au hasard dans les cases 1 à 23, dans un ordre différent pour chaque viewer (le doigt d'honneur ou une carte exclusive ne tombent donc pas le même jour pour tout le monde) ; le 24 décembre reste le gros cadeau pour tous. Type <b>Carte</b> : une carte publiée tirée au hasard dans la rareté choisie (jamais de 1 of 1) ; si cette rareté n'a plus d'exemplaire libre, une carte de la rareté juste en dessous. Type <b>🖕 Doigt d'honneur</b> : pour rire, la case ne donne rien, juste un doigt d'honneur en plein écran (« Tu l'as sans doute mérité »).</p>
+        <p class="text-xs text-slate-400 mb-3"><b>Cases mélangées</b> : les 23 premiers cadeaux ci-dessous sont répartis au hasard dans les cases 1 à 23, dans un ordre différent pour chaque viewer (le doigt d'honneur ou une carte exclusive ne tombent donc pas le même jour pour tout le monde) ; le 24 décembre reste le gros cadeau pour tous. Type <b>Carte</b> : une carte publiée tirée au hasard dans la rareté choisie (jamais de 1 of 1) ; si cette rareté n'a plus d'exemplaire libre, une carte de la rareté juste en dessous. Type <b>🖕 Doigt d'honneur</b> : pour rire, la case ne donne rien, juste un doigt d'honneur en plein écran (« Tu l'as sans doute mérité »). Type <b>🪨 Charbon</b> : « tu as été vilain cette année », un morceau de charbon qui rapporte quand même le nombre d'éclats choisi.</p>
         <div id="days" class="grid gap-3" style="grid-template-columns: repeat(auto-fill, minmax(300px, 1fr))"></div>
     </main>
 
@@ -77,7 +77,8 @@ function render(data) {
                     <option value="booster" ${d.type === 'booster' ? 'selected' : ''}>Booster</option>
                     <option value="shards" ${d.type === 'shards' ? 'selected' : ''}>Éclats</option>
                     <option value="card" ${d.type === 'card' ? 'selected' : ''}>Carte</option>
-                    <option value="troll" ${d.type === 'troll' ? 'selected' : ''}>🖕 Doigt d'honneur</option></select></div>
+                    <option value="troll" ${d.type === 'troll' ? 'selected' : ''}>🖕 Doigt d'honneur</option>
+                    <option value="coal" ${d.type === 'coal' ? 'selected' : ''}>🪨 Charbon</option></select></div>
                 <div class="f-kind"><label class="lbl">Booster</label><select class="inp k">${kindOpts(d.kind)}</select></div>
                 <div><label class="lbl f-cl">Nombre</label><input class="inp c" type="number" min="1" value="${d.count}"></div>
                 <div class="f-card col-span-3"><label class="lbl">Rareté de la carte (tirée au hasard)</label><select class="inp rar">${RARS.map(([k, n]) => `<option value="${k}" ${k === (d.rarity || 'rare') ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
@@ -89,10 +90,10 @@ function render(data) {
 function sync(el) {
     const t = el.querySelector('.t').value;
     el.querySelector('.f-card').style.display = t === 'card' ? '' : 'none';
-    el.querySelector('.f-kind').style.visibility = (t === 'shards' || t === 'troll') ? 'hidden' : 'visible';
+    el.querySelector('.f-kind').style.visibility = (t === 'shards' || t === 'troll' || t === 'coal') ? 'hidden' : 'visible';
     el.querySelector('.f-kind .lbl').textContent = t === 'card' ? 'Sinon (épuisée)' : 'Booster';
     el.querySelector('.c').parentElement.style.visibility = (t === 'troll' || t === 'card') ? 'hidden' : 'visible';
-    el.querySelector('.f-cl').textContent = t === 'shards' ? 'Éclats' : 'Nombre';
+    el.querySelector('.f-cl').textContent = t === 'shards' || t === 'coal' ? 'Éclats' : 'Nombre';
 }
 function read() {
     return {
