@@ -160,9 +160,11 @@
   #god.rev .gp { animation: gBurst 1.8s cubic-bezier(.1,.7,.3,1) forwards; animation-delay: var(--d); }
   @keyframes gBurst { 0% { opacity: 1; transform: translate(0, 0) scale(1); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.3); } }
 
-  #show { position: absolute; left: 60px; top: 140px; width: 360px; display: flex; flex-direction: column; align-items: center; gap: 22px;
-          transform: translateX(-140%) rotate(-8deg); transition: transform .9s cubic-bezier(.2,.9,.3,1.15); }
+  /* à droite de l'écran ; se décale vers la gauche si un drop est déjà affiché à droite */
+  #show { position: absolute; right: 60px; top: 140px; width: 360px; display: flex; flex-direction: column; align-items: center; gap: 22px;
+          transform: translateX(140%) rotate(8deg); transition: transform .9s cubic-bezier(.2,.9,.3,1.15), right .8s cubic-bezier(.2,.9,.3,1.15); }
   #show.on { transform: none; }
+  #show.pushed { right: 380px; }
   #show .halo { position: absolute; inset: -90px; border-radius: 50%; background: radial-gradient(circle, var(--rc) 0%, transparent 62%); opacity: .5; animation: pulse 1.8s ease-in-out infinite alternate; z-index: -1; }
   #show .banner { font-size: 26px; white-space: nowrap; min-width: 360px; box-sizing: border-box; }
   #show .slot { animation: float 3.4s ease-in-out infinite alternate; }
@@ -439,7 +441,7 @@
   async function poll() {
     try {
       const s = await fetch('/api/tcg/overlay?t=' + Date.now(), { cache: 'no-store' }).then(r => r.json());
-      showDrop(s.drop); showOpening(s.opening); showCard(s.show); showGiveaway(s.giveaway); showFoilHour(s.foil_hour); showGod(s.god);
+      showDrop(s.drop); showOpening(s.opening); showCard(s.show); $('#show').classList.toggle('pushed', !!s.drop); showGiveaway(s.giveaway); showFoilHour(s.foil_hour); showGod(s.god);
     } catch (e) {}
   }
   poll(); setInterval(poll, 1000);
