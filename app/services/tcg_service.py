@@ -720,6 +720,49 @@ async def remove_viewer_extra(twitch_id: str):
         await db.execute("DELETE FROM tcg_viewer_extra WHERE twitch_id = $1", (str(twitch_id),))
 
 
+# 2e ligne des cartes Viewer : une phrase sympa, tirée au hasard (mais toujours la même pour un viewer) parmi celles qui collent à ses infos
+VIEWER_LINES = [
+    "Félixien certifié, tamponné par la patte de Félix.",
+    "Soupçonné d'avoir volé les croquettes de Félix.",
+    "A déjà vu Masthom rater le même saut 47 fois.",
+    "Karma : en cours de calcul…",
+    "Approuvé par Félix après trois reniflages.",
+    "Lit le t'chat plus vite que Masthom.",
+    "Fait semblant de ne pas avoir vu le dernier rage quit.",
+    "Félix l'a déjà ignoré : c'est plutôt bon signe.",
+    "Croit encore Masthom quand il dit « dernière partie ».",
+    "Ronronnement validé par la direction.",
+    "Sait très bien que Masthom ne dort pas vraiment.",
+    "Membre officiel de la secte des Félixiens.",
+]
+
+
+def viewer_line(ref: str, role: str, artist: bool, sub_months: int, follow_days, account_years: int, away_days) -> str:
+    specific = []
+    if role == "mod":
+        specific += ["Garde le t'chat propre pendant que Masthom dort.", "Le ban facile, le cœur tendre."]
+    elif role == "vip":
+        specific += ["VIP : a le droit de caresser Félix. Parfois.", "VIP : passe devant tout le monde à la gamelle."]
+    if artist:
+        specific.append("Artiste de la chaîne : Félix pose gratuitement.")
+    if sub_months >= 12:
+        specific.append(f"{sub_months} mois de sub : une place réservée sur le canapé de Félix.")
+    elif sub_months >= 3:
+        specific.append(f"{sub_months} mois de sub : les croquettes de Félix, c'est un peu grâce à ça.")
+    elif sub_months >= 1:
+        specific.append("Sub tout neuf : Félix renifle encore la nouvelle recrue.")
+    if follow_days is not None and follow_days >= 3 * 365:
+        specific.append("Fait partie des meubles (et Félix dort dessus).")
+    elif follow_days is not None and follow_days < 30:
+        specific.append("Arrivée toute fraîche : Félix n'a pas encore tranché.")
+    if account_years >= 10:
+        specific.append(f"Sur Twitch depuis {account_years} ans : une relique vivante.")
+    if away_days is not None and away_days > 90:
+        specific.append("Porté disparu : Félix surveille la porte.")
+    pool = specific * 2 + VIEWER_LINES      # les phrases liées au profil sortent plus souvent
+    return pool[zlib.crc32(f"line-{ref}".encode()) % len(pool)]
+
+
 async def _viewer_cards(session, bid: str) -> list:
     """Une carte par follower qui a déjà écrit dans le t'chat, plus TOUS les modos et VIP, plus les ajouts de l'admin."""
     follows = {f["user_id"]: f for f in await _paged(session, "channels/followers", [("broadcaster_id", bid)])}
@@ -768,13 +811,15 @@ async def _viewer_cards(session, bid: str) -> list:
         subm = v["sub_months"] or 0
         hours = round((v["watchtime"] or 0) / 3600)   # watchtime en secondes
         acc = fr_date(u.get("created_at")) if u.get("created_at") else ""
+        acc_years = (now - datetime.fromisoformat(u["created_at"].replace("Z", "+00:00"))).days // 365 if u.get("created_at") else 0
         cards.append(dict(
             type="moderateur" if roles[k] == "mod" else "viewer", ref=k, title=u.get("display_name") or v["username"],
             subtitle="Modo de la chaîne" if roles[k] == "mod" else role,
             image=u.get("profile_image_url", ""),
             info=[["Follow", duration_label(v["_fdays"]) if v["_fdate"] else "—"], ["Sub", f"{subm} mois" if subm else "non"]],
             flavor=(f"Follow depuis le {fr_date(v['_fdate'])}." if v["_fdate"] else (f"Compte créé le {acc}." if acc else ""))
-                   + f"\n{fmt_int(hours)} h de présence, {fmt_int(v['messages'] or 0)} messages.",
+                   + "\n" + viewer_line(k, roles[k], bool(v["is_artist"]), subm, v["_fdays"] if v["_fdate"] else None, acc_years,
+                                         (now - v["_seen"]).days if v["_seen"] else None),
             rarity=rar[k], score=round(scores[k], 1), attack=power(pp[k], rar[k], k + "a"), defense=power(pl[k], rar[k], k + "d")))
     return cards
 
@@ -804,6 +849,19 @@ async def _prune_viewers(db, keep: set) -> int:
     for i in gone:
         await db.execute("DELETE FROM tcg_cards WHERE id = $1", (i,))
     return len(gone)
+
+
+async def refresh_viewer_lines() -> int:
+    """Remet le texte (Follow + phrase) des cartes Viewer / Modérateur déjà publiées, sauf celles retouchées à la main."""
+    async with aiohttp.ClientSession() as s:
+        cards = await _viewer_cards(s, settings.TWITCH_BROADCASTER_ID)
+    n = 0
+    async with get_db_connection() as db:
+        for c in cards:
+            cur = await db.execute("UPDATE tcg_cards SET flavor = $1 WHERE type = $2 AND ref = $3 AND NOT edited AND flavor <> $1 RETURNING id",
+                                   (c["flavor"], c["type"], c["ref"]))
+            n += len(await cur.fetchall())
+    return n
 
 
 async def sync_viewers() -> dict:
