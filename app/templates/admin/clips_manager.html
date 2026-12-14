@@ -13,6 +13,9 @@
         .clip-card { transition: transform 0.2s, border-color 0.2s; }
         .clip-card:hover { transform: scale(1.02); }
         #btn-launch { transition: all 0.3s; }
+        .clip-card { position: relative; }
+        .clip-card.played { opacity: .45; }
+        .played-tag { position: absolute; top: 8px; left: 8px; z-index: 2; background: #0f172a; color: #2dd4bf; font-size: 12px; font-weight: 800; padding: 3px 10px; border-radius: 999px; border: 1px solid #2dd4bf; }
         #btn-launch:not(:disabled) { box-shadow: 0 0 15px rgba(99, 102, 241, 0.5); }
     </style>
     <link rel="stylesheet" href="/static/scrollbar.css">
@@ -55,6 +58,7 @@
                  data-thumb="{{ clip.thumbnail_url }}"
                  data-duration="{{ clip.duration }}"
                  data-creator="{{ clip.creator_name }}"
+                 data-created="{{ clip.created_at }}"
                  onclick="toggleClip(this)">
                 <img src="{{ clip.thumbnail_url }}" alt="Thumbnail" class="w-full h-auto block">
                 <div class="p-3">
@@ -88,7 +92,8 @@
                 thumb: card.dataset.thumb,
                 duration: parseFloat(card.dataset.duration),
                 title: card.querySelector('strong').innerText,
-                creator: card.dataset.creator
+                creator: card.dataset.creator,
+                created_at: card.dataset.created || ''
             };
 
             const index = selectedClips.findIndex(c => c.id === clipData.id);
@@ -118,21 +123,35 @@
             }
         }
 
+        let launching = false;
         document.getElementById('btn-launch').addEventListener('click', async () => {
-            if (selectedClips.length < 1 || selectedClips.length > 4) return;
+            if (launching || selectedClips.length < 1 || selectedClips.length > 4) return;
+            const btn = document.getElementById('btn-launch'), label = btn.innerHTML;
+            launching = true; btn.disabled = true; btn.innerHTML = 'Préparation des clips… (quelques secondes)';   // un seul envoi à la fois
             try {
                 const response = await fetch('/admin/clips/trigger_quad', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ clips: selectedClips })
                 });
-                if (response.ok) {
+                const j = await response.json().catch(() => ({}));
+                if (response.ok && !j.error) {
+                    // série envoyée : on vide la sélection et on marque ces clips « déjà passés », pour enchaîner directement avec 4 autres
+                    selectedClips.forEach(sc => {
+                        const card = document.querySelector('.clip-card[data-id="' + CSS.escape(sc.id) + '"]');
+                        if (!card) return;
+                        card.style.borderColor = 'transparent'; card.classList.add('played');
+                        if (!card.querySelector('.played-tag')) card.insertAdjacentHTML('afterbegin', '<span class="played-tag">✓ Déjà passé</span>');
+                    });
+                    selectedClips = [];
                     alert("C'est parti sur OBS !");
-                } else {
-                    alert("Erreur lors de l'envoi.");
                 }
+                else alert(j.error || j.detail || "Erreur lors de l'envoi.");
             } catch (error) {
                 console.error("Erreur:", error);
+                alert("Erreur lors de l'envoi.");
+            } finally {
+                launching = false; btn.innerHTML = label; updateActionBar();
             }
         });
     </script>
