@@ -487,9 +487,9 @@
 .tcgb-inside { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .tcgb-burst { position: absolute; left: -30%; right: -30%; top: -40%; height: 80%; opacity: 0;
   background: radial-gradient(50% 45% at 50% 62%, #fff, color-mix(in srgb, var(--k) 70%, transparent) 35%, transparent 70%); transition: opacity .5s; }
-.tcgb.torn .tcgb-burst { opacity: .55; }
-.tcgb.opened .tcgb-burst { opacity: 1; animation: tcgb-pulse 1.2s ease-in-out infinite alternate; }
-@keyframes tcgb-pulse { to { transform: scale(1.12); } }
+/* la lumière ne sort de l'ouverture qu'au moment où le sachet s'ouvre, puis s'éteint (jamais en continu) */
+.tcgb.opened .tcgb-burst { animation: tcgb-flash 1.1s ease-out forwards; }
+@keyframes tcgb-flash { 0% { opacity: 0; transform: scale(.7); } 25% { opacity: .9; } 100% { opacity: 0; transform: scale(1.15); } }
 .tcgb-peek { position: absolute; left: 13%; width: 74%; top: 14%; aspect-ratio: 63 / 88; transform: translateY(8%); transition: transform .8s cubic-bezier(.2, .9, .3, 1.15); transition-delay: calc(var(--i) * .12s); }
 .tcgb-peek .tcg-back { border-radius: calc(var(--w) * .04); }
 .tcgb.opened .tcgb-peek { transform: translateY(calc(-42% - var(--i) * 6%)) rotate(calc((var(--i) - 1) * 4deg)); }

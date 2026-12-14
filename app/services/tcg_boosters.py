@@ -6,13 +6,14 @@
   Une carte dont tous les exemplaires sont distribués ne sort plus ; si toute une rareté est épuisée, on descend d'un cran.
 """
 import asyncio
+import bisect
 
 import aiohttp
 import json
 import logging
 import random
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -43,6 +44,8 @@ CHANCE = {r[0]: r[3] for r in T.RARITIES}
 
 DEFAULT_CONFIG = {
     "reward": {"enabled": False, "reward_id": "", "title": "Ouvrir un booster Fel-X", "cost": 2000, "kind": "booster", "cooldown_sec": 60, "max_per_stream": 0,
+               # combo : [à partir de N lives de suite, booster] ; en dessous du 1er palier, c'est « kind »
+               "combo": [[4, "xl"], [7, "premium"], [10, "deluxe"]],
                "prompt": "Un booster de 5 cartes du TCG Fel-X par live ! Ouvre-le sur fel-x.icu ou avec !ouvrir pendant le live."},
     # récompenses de points de chaîne en plus : des boosters plus rares, plus chers (limite par live et par viewer gérée par Twitch, 0 = sans limite)
     "rewards": [
@@ -60,7 +63,7 @@ DEFAULT_CONFIG = {
     # Le nombre suit la quantité : palier 5 subs = 5 Premium → 7 subs = 7 Premium.
     "gifts": [[1, "xl", 1], [5, "premium", 5], [20, "deluxe", 15]],
     "gift_weight": {"t1": 1, "t2": 2, "t3": 5},
-    "daily": {"enabled": True, "kind": "booster", "hour": 10},  # booster gratuit sur fel-x.icu, un par jour, remis à zéro à `hour` h (heure de Paris)     # un sub offert tier 2 compte pour 2 subs tier 1, un tier 3 pour 5 (comme leur prix)
+    "daily": {"enabled": True, "kind": "booster", "hour": 10, "alert_sec": 60, "combo": [[4, "xl"], [7, "premium"], [10, "deluxe"]]},  # booster gratuit sur fel-x.icu, un par jour, remis à zéro à `hour` h (heure de Paris)     # un sub offert tier 2 compte pour 2 subs tier 1, un tier 3 pour 5 (comme leur prix)
     "bits": [[100, "booster", 1], [300, "xl", 1], [500, "premium", 1], [2500, "deluxe", 2], [5000, "deluxe", 5], [10000, "ultimate", 5]],
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
     "drop": {"enabled": True, "interval_min": 20, "window_sec": 60, "command": "droptcg"},
@@ -120,6 +123,9 @@ async def ensure_tables():
         await db.execute("ALTER TABLE tcg_boosters ADD COLUMN IF NOT EXISTS god_secret BOOLEAN NOT NULL DEFAULT FALSE")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_god_promises (owner_id TEXT PRIMARY KEY, owner_name TEXT NOT NULL DEFAULT '', "
                          "created_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+        # 1 of 1 choisie par le streamer, réservée pour ce God Pack (NULL = le hasard habituel)
+        await db.execute("ALTER TABLE tcg_boosters ADD COLUMN IF NOT EXISTS god_card INTEGER")
+        await db.execute("ALTER TABLE tcg_god_promises ADD COLUMN IF NOT EXISTS god_card INTEGER")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_config (id INTEGER PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}')")
         await db.execute("INSERT INTO tcg_config (id, data) VALUES (1, '{}') ON CONFLICT (id) DO NOTHING")
         # qui a vraiment parlé (message qui n'est pas une commande) pendant chaque live : giveaway et cadeau à tous
@@ -138,6 +144,9 @@ async def ensure_tables():
                          "PRIMARY KEY (owner_id, slot))")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_talkers (live_id TEXT NOT NULL, user_id TEXT NOT NULL, user_name TEXT NOT NULL, "
                          "first_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (live_id, user_id))")
+        # les lives (pour le combo du booster du live) ; les anciens sont retrouvés grâce aux viewers qui ont parlé
+        await db.execute("CREATE TABLE IF NOT EXISTS tcg_lives (live_id TEXT PRIMARY KEY, started_at TIMESTAMPTZ NOT NULL)")
+        await db.execute("INSERT INTO tcg_lives (live_id, started_at) SELECT live_id, min(first_at) FROM tcg_talkers GROUP BY live_id ON CONFLICT DO NOTHING")
     _ready = True
 
 
@@ -191,6 +200,9 @@ def clean_config(new: dict, current: dict) -> dict:
             "cost": max(1, min(1_000_000, int(r.get("cost") or 1))), "prompt": str(r.get("prompt") or "").strip()[:200],
             "cooldown_sec": _cooldown(r.get("cooldown_sec"), cfg["reward"].get("cooldown_sec", 60)),
             "max_per_stream": max(0, min(1000, int(r.get("max_per_stream") or 0)))})
+        if isinstance(r.get("combo"), list):
+            tiers = [[max(2, min(1000, int(t[0]))), kind(t[1])] for t in r["combo"] if len(t) >= 2 and kind(t[1])]
+            cfg["reward"]["combo"] = sorted({t[0]: t for t in tiers}.values())
     if isinstance(new.get("rewards"), list):
         old = cfg.get("rewards") or DEFAULT_CONFIG["rewards"]
         out = []
@@ -212,7 +224,12 @@ def clean_config(new: dict, current: dict) -> dict:
         cfg["sub"] = {t: kind(new["sub"].get(t)) for t in ("t1", "t2", "t3")}
     if isinstance(new.get("daily"), dict):
         cfg["daily"] = {"enabled": bool(new["daily"].get("enabled")), "kind": kind(new["daily"].get("kind")) or "booster",
-                        "hour": max(0, min(23, int(new["daily"].get("hour") if new["daily"].get("hour") not in (None, "") else 10)))}
+                        "hour": max(0, min(23, int(new["daily"].get("hour") if new["daily"].get("hour") not in (None, "") else 10))),
+                        "alert_sec": max(0, min(600, int(new["daily"].get("alert_sec", cfg["daily"].get("alert_sec", 60)) or 0))),
+                        "combo": cfg["daily"].get("combo", DEFAULT_CONFIG["daily"]["combo"])}
+        if isinstance(new["daily"].get("combo"), list):
+            tiers = [[max(2, min(1000, int(t[0]))), kind(t[1])] for t in new["daily"]["combo"] if len(t) >= 2 and kind(t[1])]
+            cfg["daily"]["combo"] = sorted({t[0]: t for t in tiers}.values())
     if isinstance(new.get("gift_weight"), dict):
         cfg["gift_weight"] = {t: max(1, min(50, int(new["gift_weight"].get(t) or 1))) for t in ("t1", "t2", "t3")}
     if isinstance(new.get("trophy"), dict):
@@ -397,16 +414,31 @@ async def _mint(db, card_id: int, owner_id: str, owner_name: str, source: str, r
     return (await cur.fetchone())["id"]
 
 
-async def draw_cards(owner_id: str, owner_name: str, minimums: list, source: str, revealed: bool) -> list:
-    """Tire une carte par rareté minimale et crée les exemplaires. Renvoie les copy_id."""
+async def _reserved_uniques(db) -> dict:
+    """1 of 1 réservées pour un God Pack offert pas encore ouvert : {id de carte: viewer}. Personne d'autre ne peut les tirer."""
+    rows = await (await db.execute("SELECT god_card, owner_name FROM tcg_boosters WHERE opened_at IS NULL AND god_secret AND god_card IS NOT NULL "
+                                   "UNION ALL SELECT god_card, owner_name FROM tcg_god_promises WHERE god_card IS NOT NULL")).fetchall()
+    return {r["god_card"]: r["owner_name"] for r in rows}
+
+
+async def draw_cards(owner_id: str, owner_name: str, minimums: list, source: str, revealed: bool, unique_id: int | None = None) -> list:
+    """Tire une carte par rareté minimale et crée les exemplaires. Renvoie les copy_id.
+    unique_id : 1 of 1 promise par le streamer, en dernière carte (si elle n'est plus libre : une autre 1 of 1, au hasard)."""
     foil = await foil_chance()
     uc = float(((await get_config()).get("god_pack") or {}).get("unique_chance", 1.0)) if GOD_SLOT in minimums else 0.0
     async with _lock:
         async with get_db_connection() as db:
             pool = await _pool(db)
-            ids, used = [], set()
-            for m in minimums:
-                card_id = _take(pool, pick_rarity(m, unique_chance=uc), used_types=used)
+            ids, used, promised = [], set(), None
+            if GOD_SLOT in minimums:
+                taken = await _reserved_uniques(db)
+                promised = next((c for c in pool["unique"] if c[0] == unique_id), None)
+                pool["unique"] = [c for c in pool["unique"] if c[0] not in taken and c[0] != unique_id]
+            for i, m in enumerate(minimums):
+                if unique_id and i == len(minimums) - 1:
+                    card_id = promised[0] if promised else _take(pool, "unique", used_types=used)
+                else:
+                    card_id = _take(pool, pick_rarity(m, unique_chance=uc), used_types=used)
                 if card_id is None:
                     break
                 ids.append(await _mint(db, card_id, owner_id, owner_name, source, revealed, foil))
@@ -440,8 +472,9 @@ async def grant_booster(owner_id: str, owner_name: str, kind: str, source: str, 
             row = await (await db.execute("INSERT INTO tcg_boosters (owner_id, owner_name, kind, source) VALUES ($1, $2, $3, $4) RETURNING id",
                                           (str(owner_id), owner_name, kind, source[:40]))).fetchone()
             if row:
-                if kind != "god" and await (await db.execute("DELETE FROM tcg_god_promises WHERE owner_id = $1 RETURNING owner_id", (str(owner_id),))).fetchone():
-                    await db.execute("UPDATE tcg_boosters SET god_secret = TRUE WHERE id = $1", (row["id"],))
+                promise = None if kind == "god" else await (await db.execute("DELETE FROM tcg_god_promises WHERE owner_id = $1 RETURNING god_card", (str(owner_id),))).fetchone()
+                if promise:
+                    await db.execute("UPDATE tcg_boosters SET god_secret = TRUE, god_card = $1 WHERE id = $2", (promise["god_card"], row["id"]))
                     logger.info(f"🌈 [TCG] God Pack promis caché dans le nouveau booster n°{row['id']} de {owner_name}.")
     logger.info(f"🎁 [TCG] {owner_name} gagne {count} × {KINDS[kind]['name']} ({source}).")
     return count
@@ -482,7 +515,8 @@ async def open_booster(owner_id: str, booster_id: int | None = None) -> dict:
             raise ValueError("Ce booster est déjà ouvert.")
     secret = bool(b.get("god_secret")) and b["kind"] != "god"
     kind = "god" if secret else b["kind"]
-    ids = await draw_cards(str(owner_id), b["owner_name"], booster_slots(kind), f"booster {kind}", revealed=True)
+    ids = await draw_cards(str(owner_id), b["owner_name"], booster_slots(kind), f"booster {kind}", revealed=True,
+                           unique_id=b["god_card"] if secret else None)
     if not ids:
         async with get_db_connection() as db:       # rien à tirer (aucune carte publiée) : le booster reste fermé
             await db.execute("UPDATE tcg_boosters SET opened_at = NULL WHERE id = $1", (b["id"],))
@@ -536,12 +570,21 @@ async def leaderboard() -> list:
         rows = [dict(r) for r in await cur.fetchall()]
         series = {r["owner_id"]: r["n"] for r in await (await db.execute(
             "SELECT owner_id, count(*) AS n FROM tcg_series_done GROUP BY 1")).fetchall()}
+        # boosters reçus et God Packs (sans ceux retirés : ouverts mais vidés) ; un God Pack caché pas encore ouvert reste secret
+        packs = {r["owner_id"]: r for r in await (await db.execute(
+            "SELECT owner_id, count(*) AS n, count(*) FILTER (WHERE kind = 'god' AND NOT (opened_at IS NOT NULL AND cards = '[]')) AS gods "
+            "FROM tcg_boosters GROUP BY 1")).fetchall()}
+        uniques = {r["owner_id"]: r["n"] for r in await (await db.execute(
+            "SELECT k.owner_id, count(*) AS n FROM tcg_copies k JOIN tcg_cards c ON c.id = k.card_id "
+            "WHERE c.rarity = 'unique' AND k.revealed IS NOT FALSE GROUP BY 1")).fetchall()}
     out = []
     for r in rows:
         rar = [x.split(":", 1)[1] for x in r["cards"]]
         n_series = series.get(r["owner_id"], 0)
         out.append({"owner_id": r["owner_id"], "name": r["name"], "cards": len(rar), "mythics": sum(x in ("mythique", "unique") for x in rar),
-                    "series": n_series, "foils": r["foils"], "score": collection_score(rar, r["foils"], n_series)})
+                    "series": n_series, "foils": r["foils"], "score": collection_score(rar, r["foils"], n_series),
+                    "boosters": int(packs[r["owner_id"]]["n"]) if r["owner_id"] in packs else 0,
+                    "gods": int(packs[r["owner_id"]]["gods"]) if r["owner_id"] in packs else 0, "uniques": uniques.get(r["owner_id"], 0)})
     out.sort(key=lambda x: (-x["score"], -x["cards"], x["name"].lower()))
     for i, x in enumerate(out):
         x["rank"] = i + 1
@@ -885,11 +928,35 @@ async def on_trophy(user_id: str, user_name: str, tier: str, label: str) -> str:
         return ""
 
 
-async def give_god_pack(owner_id: str, owner_name: str) -> dict:
-    """Le streamer offre un God Pack… sans le donner directement : un booster pas encore ouvert du viewer devient un
-    God Pack caché ; s'il n'en a aucun, c'est le PROCHAIN booster qu'il gagnera. Il ne le découvre qu'en l'ouvrant."""
+async def free_uniques() -> list:
+    """1 of 1 publiées que personne n'a encore, avec le viewer pour qui elles sont réservées (ou None)."""
     await ensure_tables()
-    owner_id = str(owner_id)
+    async with get_db_connection() as db:
+        rows = await (await db.execute("SELECT id, title FROM tcg_cards c WHERE status = 'published' AND rarity = 'unique' "
+                                       "AND NOT EXISTS (SELECT 1 FROM tcg_copies k WHERE k.card_id = c.id) ORDER BY title")).fetchall()
+        taken = await _reserved_uniques(db)
+    return [{"id": r["id"], "title": r["title"], "reserved_for": taken.get(r["id"])} for r in rows]
+
+
+async def give_god_pack(owner_id: str, owner_name: str, unique: str = "") -> dict:
+    """Le streamer offre un God Pack… sans le donner directement : un booster pas encore ouvert du viewer devient un
+    God Pack caché ; s'il n'en a aucun, c'est le PROCHAIN booster qu'il gagnera. Il ne le découvre qu'en l'ouvrant.
+    unique : "" = 1 of 1 selon la chance habituelle, "random" = une 1 of 1 libre au hasard, ou l'id de la 1 of 1 garantie."""
+    await ensure_tables()
+    async with _lock:
+        return await _give_god_pack(str(owner_id), owner_name, str(unique or "").strip())
+
+
+async def _give_god_pack(owner_id: str, owner_name: str, unique: str) -> dict:
+    card = None
+    if unique:
+        free = [c for c in await free_uniques() if not c["reserved_for"]]
+        if not free:
+            raise ValueError("Il n'y a plus aucune 1 of 1 libre.")
+        card = random.choice(free) if unique == "random" else next((c for c in free if str(c["id"]) == unique), None)
+        if not card:
+            raise ValueError("Cette 1 of 1 n'est plus libre : choisis-en une autre.")
+    card_id, title = (card["id"], card["title"]) if card else (None, None)
     async with get_db_connection() as db:
         if await (await db.execute("SELECT 1 FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL AND god_secret", (owner_id,))).fetchone() \
                 or await (await db.execute("SELECT 1 FROM tcg_god_promises WHERE owner_id = $1", (owner_id,))).fetchone():
@@ -897,28 +964,33 @@ async def give_god_pack(owner_id: str, owner_name: str) -> dict:
         b = await (await db.execute("SELECT id, kind FROM tcg_boosters WHERE owner_id = $1 AND opened_at IS NULL AND kind <> 'god' "
                                     "ORDER BY created_at LIMIT 1", (owner_id,))).fetchone()
         if b:
-            await db.execute("UPDATE tcg_boosters SET god_secret = TRUE WHERE id = $1", (b["id"],))
+            # ouvert entre-temps ? alors rien n'est caché (et rien n'est réservé) : on le dit
+            if not await (await db.execute("UPDATE tcg_boosters SET god_secret = TRUE, god_card = $1 WHERE id = $2 AND opened_at IS NULL RETURNING id",
+                                           (card_id, b["id"]))).fetchone():
+                raise ValueError(f"{owner_name} vient d'ouvrir ce booster : réessaie.")
             logger.info(f"🌈 [TCG] God Pack caché dans le booster n°{b['id']} de {owner_name} (cadeau du streamer).")
-            return {"mode": "booster", "owner": owner_name, "booster": KINDS.get(b["kind"], {}).get("name", b["kind"])}
-        await db.execute("INSERT INTO tcg_god_promises (owner_id, owner_name) VALUES ($1, $2)", (owner_id, owner_name))
+            return {"mode": "booster", "owner": owner_name, "booster": KINDS.get(b["kind"], {}).get("name", b["kind"]), "unique": title}
+        await db.execute("INSERT INTO tcg_god_promises (owner_id, owner_name, god_card) VALUES ($1, $2, $3)", (owner_id, owner_name, card_id))
     logger.info(f"🌈 [TCG] God Pack promis à {owner_name} : son prochain booster.")
-    return {"mode": "next", "owner": owner_name}
+    return {"mode": "next", "owner": owner_name, "unique": title}
 
 
 async def pending_god_packs() -> list:
     """God Packs offerts pas encore ouverts : cachés dans un booster, ou promis pour le prochain."""
     await ensure_tables()
     async with get_db_connection() as db:
-        hid = await (await db.execute("SELECT owner_id, owner_name, kind, created_at FROM tcg_boosters WHERE opened_at IS NULL AND god_secret ORDER BY created_at")).fetchall()
-        pro = await (await db.execute("SELECT owner_id, owner_name, created_at FROM tcg_god_promises ORDER BY created_at")).fetchall()
-    return ([{"owner_id": r["owner_id"], "owner": r["owner_name"], "mode": "booster", "booster": KINDS.get(r["kind"], {}).get("name", r["kind"])} for r in hid]
-            + [{"owner_id": r["owner_id"], "owner": r["owner_name"], "mode": "next", "since": r["created_at"].isoformat()} for r in pro])
+        hid = await (await db.execute("SELECT b.owner_id, b.owner_name, b.kind, c.title AS card FROM tcg_boosters b LEFT JOIN tcg_cards c ON c.id = b.god_card "
+                                      "WHERE b.opened_at IS NULL AND b.god_secret ORDER BY b.created_at")).fetchall()
+        pro = await (await db.execute("SELECT p.owner_id, p.owner_name, p.created_at, c.title AS card FROM tcg_god_promises p LEFT JOIN tcg_cards c ON c.id = p.god_card "
+                                      "ORDER BY p.created_at")).fetchall()
+    return ([{"owner_id": r["owner_id"], "owner": r["owner_name"], "mode": "booster", "booster": KINDS.get(r["kind"], {}).get("name", r["kind"]), "unique": r["card"]} for r in hid]
+            + [{"owner_id": r["owner_id"], "owner": r["owner_name"], "mode": "next", "since": r["created_at"].isoformat(), "unique": r["card"]} for r in pro])
 
 
 async def cancel_god_pack(owner_id: str) -> int:
     await ensure_tables()
     async with get_db_connection() as db:
-        a = await (await db.execute("UPDATE tcg_boosters SET god_secret = FALSE WHERE owner_id = $1 AND opened_at IS NULL AND god_secret RETURNING id", (str(owner_id),))).fetchall()
+        a = await (await db.execute("UPDATE tcg_boosters SET god_secret = FALSE, god_card = NULL WHERE owner_id = $1 AND opened_at IS NULL AND god_secret RETURNING id", (str(owner_id),))).fetchall()
         b = await (await db.execute("DELETE FROM tcg_god_promises WHERE owner_id = $1 RETURNING owner_id", (str(owner_id),))).fetchall()
     return len(a) + len(b)
 
@@ -959,10 +1031,54 @@ async def daily_state(owner_id: str) -> dict:
     hour = int(cfg.get("hour", 10))
     start, nxt = _daily_window(hour)
     async with get_db_connection() as db:
-        got = await (await db.execute("SELECT 1 FROM tcg_boosters WHERE owner_id = $1 AND source = $2 AND created_at >= $3",
-                                      (str(owner_id), DAILY_SOURCE, start))).fetchone()
-    return {"enabled": cfg["enabled"], "kind": cfg["kind"], "name": KINDS[cfg["kind"]]["name"], "available": cfg["enabled"] and not got,
-            "next_at": nxt.isoformat(), "hour": hour}
+        claims = [r["created_at"] for r in await (await db.execute(
+            "SELECT created_at FROM tcg_boosters WHERE owner_id = $1 AND source = $2 AND created_at >= $3",
+            (str(owner_id), DAILY_SOURCE, start - timedelta(days=400)))).fetchall()]
+    # combo : jours de suite où le viewer a récupéré son booster (une « journée » commence à `hour` h)
+    day = lambda t: (t.astimezone(PARIS) - timedelta(hours=hour)).date()
+    days, today = {day(c) for c in claims}, day(datetime.now(PARIS))
+    got = today in days
+    n = 1                                   # le combo du booster de ce jour (récupéré ou à récupérer)
+    while today - timedelta(days=n) in days:
+        n += 1
+    kind, nxt_tier = combo_kind(cfg, n)
+    return {"enabled": cfg["enabled"], "kind": kind, "name": KINDS[kind]["name"], "available": cfg["enabled"] and not got,
+            "next_at": nxt.isoformat(), "hour": hour, "combo": n,
+            "next_tier": {"at": nxt_tier[0], "name": KINDS[nxt_tier[1]]["name"]} if nxt_tier else None}
+
+
+_daily_alert = {"cfg": None, "advent": None, "read": 0.0, "test": 0.0}
+
+
+def _advent_day(cfg: dict | None) -> int:
+    """La case de l'Avent ouverte aujourd'hui (1 à 24), ou 0."""
+    from app.services import tcg_advent as A
+    now = datetime.now(PARIS)
+    if not cfg or not cfg["enabled"] or now.year != int(cfg["year"]) or now.month != 12 or now.day > A.DAYS:
+        return 0
+    return now.day if now >= A._opens_at(cfg, now.day) else 0
+
+
+async def daily_alert() -> dict | None:
+    """Petite alerte de l'overlay : le booster gratuit du jour vient de revenir (pendant `alert_sec` s après l'heure ; 0 = jamais).
+    « advent » = la case de l'Avent à ouvrir aussi ce jour-là (0 = aucune)."""
+    now = time.time()
+    if not _daily_alert["cfg"] or now - _daily_alert["read"] > 20:     # l'overlay interroge chaque seconde
+        from app.services import tcg_advent as A
+        _daily_alert.update(cfg=(await get_config())["daily"], advent=await A.get_config(), read=now)
+    cfg = _daily_alert["cfg"]
+    alert = {"advent": _advent_day(_daily_alert["advent"])}
+    if now < _daily_alert["test"]:
+        return alert
+    if not cfg["enabled"]:
+        return None
+    start, _ = _daily_window(int(cfg.get("hour", 10)))
+    return alert if (datetime.now(PARIS) - start).total_seconds() < int(cfg.get("alert_sec", 60)) else None
+
+
+def test_daily_alert(seconds: int = 15) -> dict:
+    _daily_alert["test"] = time.time() + seconds
+    return {"seconds": seconds}
 
 
 async def claim_daily(owner_id: str, login: str) -> dict:
@@ -1055,7 +1171,9 @@ async def on_chat(user_id: str, name: str, display: str, content_lower: str, cha
         await catch_drop(uid, display)
         return True
     if word == cfg["open_command"]:
-        await open_on_stream(uid, display)
+        arg = content_lower.split()[1:2]
+        n = int(arg[0]) if arg and arg[0].isdigit() else 1
+        await open_many_on_stream(uid, display, n) if n > 1 else await open_on_stream(uid, display)
         return True
     if word in INFO_COMMANDS:
         await say_status(uid, display)
@@ -1256,10 +1374,60 @@ async def handle_redemption(event: dict) -> bool:
         await P._resolve_redemption(event.get("id") or "", cfg["reward_id"], ok=False)
         await _chat(full, "already", name, cfg["kind"])
         return True
-    await grant_booster(uid, name, cfg["kind"], "récompense du jour")
+    combo = 1
+    try:
+        combo = await _note_live_and_combo(uid, since)
+    except Exception as e:
+        logger.error(f"❌ [TCG] Combo du booster du live : {e}")
+    kind, nxt = combo_kind(cfg, combo)
+    await grant_booster(uid, name, kind, "récompense du jour")
     await P._resolve_redemption(event.get("id") or "", cfg["reward_id"], ok=True)
-    await _chat(full, "live", name, cfg["kind"])
+    await _chat(full, "live", name, kind)
+    if combo >= 2:                           # le combo n'est annoncé qu'à partir de 2 lives de suite
+        msg = f"🔥 @{name} combo : {combo} lives de suite !"
+        if nxt:
+            left = nxt[0] - combo
+            msg += f" Encore {left} live{'s' if left > 1 else ''} de suite pour un {KINDS[nxt[1]]['name']}."
+        await _say(msg)
     return True
+
+
+COMBO_GAP = timedelta(minutes=90)       # un live relancé moins de 1 h 30 après le précédent compte comme le même live
+
+
+def combo_kind(cfg: dict, combo: int) -> tuple:
+    """Booster du palier atteint, et le palier suivant ([N, booster]) s'il y en a un."""
+    kind, nxt = cfg["kind"], None
+    for t in sorted(cfg.get("combo") or [], key=lambda t: t[0]):
+        if combo >= t[0]:
+            kind = t[1]
+        elif nxt is None:
+            nxt = t
+    return (kind if kind in KINDS else "booster"), nxt
+
+
+async def _note_live_and_combo(uid: str, since: datetime) -> int:
+    """Note le live en cours puis compte les lives de suite où le viewer a pris son booster (celui-ci compris)."""
+    live = await _live_id() or f"t{int(since.timestamp())}"
+    async with get_db_connection() as db:
+        await db.execute("INSERT INTO tcg_lives (live_id, started_at) VALUES ($1, $2) "
+                         "ON CONFLICT (live_id) DO UPDATE SET started_at = LEAST(tcg_lives.started_at, EXCLUDED.started_at)", (live, since))
+        lives = await (await db.execute(
+            "SELECT l.started_at, GREATEST(l.started_at, max(t.first_at)) AS last_at FROM tcg_lives l "
+            "LEFT JOIN tcg_talkers t ON t.live_id = l.live_id GROUP BY l.live_id, l.started_at ORDER BY l.started_at")).fetchall()
+        claims = [r["created_at"] for r in await (await db.execute(
+            "SELECT created_at FROM tcg_boosters WHERE owner_id = $1 AND source = 'récompense du jour'", (uid,))).fetchall()]
+    starts, last = [], None                 # un live relancé juste après le précédent = le même live
+    for r in lives:
+        if last is None or r["started_at"] - last > COMBO_GAP:
+            starts.append(r["started_at"])
+        last = r["last_at"] if last is None else max(last, r["last_at"])
+    got = {bisect.bisect_right(starts, c) - 1 for c in claims}
+    cur = len(starts) - 1                   # le live en cours est le dernier
+    n = 1
+    while cur - n >= 0 and (cur - n) in got:
+        n += 1
+    return n
 
 
 async def _push_one(cfg: dict, per_stream: int, color: str) -> tuple:
@@ -1539,6 +1707,20 @@ async def test_overlay() -> dict:
     return {"drop": cards[5]["title"], "opening": [c["title"] for c in hand], "show": shown["title"]}
 
 
+async def test_show() -> dict:
+    """Démo d'une carte montrée à l'écran (Rare ou plus, au hasard), sans rien donner à personne."""
+    async with get_db_connection() as db:
+        r = await (await db.execute("SELECT id FROM tcg_cards WHERE status = 'published' AND rarity = ANY($1) "
+                                    "ORDER BY random() LIMIT 1", (list(SHOW_RARITIES),))).fetchone()
+    if not r:
+        raise ValueError("Aucune carte Rare ou plus publiée pour la démo.")
+    c = await T.get_card(r["id"])
+    overlay["seq"] += 1
+    overlay["shows"].append({"id": overlay["seq"], "owner": "Test", "card": {**c, "serial": 1, "owner": "Test", "copy_id": -1}, "copy_id": -1})
+    _save_overlay()
+    return {"show": c["title"]}
+
+
 async def open_on_stream(user_id: str, display: str, booster_id: int | None = None):
     if not await _is_live():
         return
@@ -1562,6 +1744,37 @@ async def open_on_stream(user_id: str, display: str, booster_id: int | None = No
     overlay["seq"] += 1
     overlay["queue"].append({"id": overlay["seq"], **res})
     _save_overlay()
+
+
+async def open_many_on_stream(user_id: str, display: str, n: int):
+    """!ouvrir N : ouvre N boosters d'un coup à l'écran si le viewer en a assez, sinon lui dit combien il en a."""
+    if not await _is_live():
+        return
+    have = len(await list_boosters(user_id))
+    if have < n:
+        await _say(f"@{display} tu n'as pas assez de boosters : tu n'en as que {have}." if have
+                   else f"@{display} tu n'as aucun booster à ouvrir. Ils se gagnent avec la récompense de points de chaîne, le podium, les subs et les bits !")
+        return
+    opened, gods = 0, 0
+    for _ in range(n):
+        try:
+            res = await open_booster(user_id, None)
+        except ValueError:
+            break
+        opened += 1
+        if res.get("secret_from"):
+            gods += 1
+            god_reveal(res["owner"] or display, res.pop("secret_from"))
+        res.pop("secret_from", None)
+        overlay["seq"] += 1
+        overlay["queue"].append({"id": overlay["seq"], **res})
+    _save_overlay()
+    if not opened:
+        return
+    left = have - opened
+    rest = " C'étaient tes derniers boosters !" if left == 0 else f" Il t'en reste {left}."
+    god = f" 🌈✨ Et il y a {'un God Pack' if gods == 1 else f'{gods} God Packs'} dedans !!!" if gods else ""
+    await _say(f"🃏 @{display} ouvre {opened} boosters d'un coup à l'écran !{god}{rest}")
 
 
 async def show_on_stream(user_id: str, copy_id: int) -> dict:

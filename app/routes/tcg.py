@@ -306,7 +306,7 @@ async def api_leaderboard():
     """Tous les collectionneurs, du meilleur score au moins bon (public)."""
     board = await B.leaderboard()
     shown = await B.owners_with_showcase([x["owner_id"] for x in board])
-    return {"top": [{**{k: x[k] for k in ("rank", "name", "cards", "mythics", "series", "foils", "score")},
+    return {"top": [{**{k: x[k] for k in ("rank", "name", "cards", "mythics", "series", "foils", "score", "boosters", "gods", "uniques")},
                      **({"vid": x["owner_id"]} if x["owner_id"] in shown else {})} for x in board], "players": len(board),
             "points": {"rarity": B.SCORE_RARITY, "foil": B.SCORE_FOIL, "series": B.SCORE_SERIES}}
 
@@ -315,7 +315,7 @@ async def api_leaderboard():
 async def api_rank(identity: ViewerIdentity = Depends(require_viewer)):
     board = await B.leaderboard()
     me = next((x for x in board if x["owner_id"] == str(identity.user_id)), None)
-    return {"me": me and {k: me[k] for k in ("rank", "name", "cards", "mythics", "series", "foils", "score")}, "players": len(board)}
+    return {"me": me and {k: me[k] for k in ("rank", "name", "cards", "mythics", "series", "foils", "score", "boosters", "gods", "uniques")}, "players": len(board)}
 
 
 @public_router.post("/api/tcg/fuse/{card_id}")
@@ -481,7 +481,12 @@ async def api_show(copy_id: int, identity: ViewerIdentity = Depends(require_view
 
 @public_router.get("/api/tcg/overlay")
 async def api_overlay():
-    return B.overlay_state()
+    state = B.overlay_state()
+    try:
+        state["daily"] = await B.daily_alert()
+    except Exception:            # l'alerte du booster du jour ne doit jamais bloquer le reste de l'overlay
+        state["daily"] = None
+    return state
 
 
 @public_router.get("/overlay/tcg", response_class=HTMLResponse)
@@ -610,6 +615,21 @@ async def admin_test_overlay():
         _err(e)
 
 
+@admin_router.post("/admin/api/tcg/test-daily")
+async def admin_test_daily():
+    """Démo de l'alerte « booster gratuit du jour » sur l'overlay."""
+    return B.test_daily_alert()
+
+
+@admin_router.post("/admin/api/tcg/test-show")
+async def admin_test_show():
+    """Démo d'une carte montrée à l'écran, sans rien donner à personne."""
+    try:
+        return await B.test_show()
+    except ValueError as e:
+        _err(e)
+
+
 @admin_router.post("/admin/api/tcg/test-opening/{rarity}")
 async def admin_test_opening(rarity: str):
     """Démo d'ouverture dont la meilleure carte a cette rareté (animations de lumière), sans rien donner à personne."""
@@ -621,11 +641,12 @@ async def admin_test_opening(rarity: str):
 
 class GodGift(BaseModel):
     username: str
+    unique: str = ""      # "" = hasard habituel, "random" = une 1 of 1 garantie au hasard, ou l'id de la carte
 
 
 @admin_router.get("/admin/api/tcg/god-pack/pending")
 async def admin_god_pending():
-    return {"pending": await B.pending_god_packs()}
+    return {"pending": await B.pending_god_packs(), "uniques": await B.free_uniques()}
 
 
 @admin_router.post("/admin/api/tcg/god-pack/give")
@@ -638,7 +659,7 @@ async def admin_god_give(payload: GodGift):
     if not v:
         raise HTTPException(status_code=400, detail=f"Viewer « {payload.username} » inconnu du bot.")
     try:
-        return await B.give_god_pack(v["twitch_id"], v["username"])
+        return await B.give_god_pack(v["twitch_id"], v["username"], payload.unique)
     except ValueError as e:
         _err(e)
 
@@ -818,7 +839,7 @@ async def admin_collectors():
     out = [{**x, "packs": packs.get(x["owner_id"], 0), "hidden": hidden.get(x["owner_id"], 0)} for x in board]
     known = {x["owner_id"] for x in board}
     # ceux qui n'ont encore que des cartes pas retournées : en bas du classement
-    out += sorted(({"owner_id": k, "name": n, "rank": "–", "cards": 0, "mythics": 0, "series": 0, "foils": 0, "score": 0,
+    out += sorted(({"owner_id": k, "name": n, "rank": "–", "cards": 0, "mythics": 0, "series": 0, "foils": 0, "score": 0, "boosters": 0, "gods": 0, "uniques": 0,
                     "packs": packs.get(k, 0), "hidden": hidden.get(k, 0)} for k, n in names.items() if k not in known),
                   key=lambda x: (x["name"] or "").lower())
     return {"collectors": out}
