@@ -226,6 +226,12 @@ class MasthbotTwitch(ChatCommandsMixin, TimersMixin, commands.Bot):
             note_chatter(message.author.name, message.author.display_name or message.author.name)
         except Exception:
             pass
+        try:   # défis du t'chat : messages, emotes de la chaîne, commandes (comptés pendant le live, avant tout « return »)
+            from app.services import tcg_challenges as _tch
+            asyncio.create_task(_tch.note_chat(str(message.author.id), message.author.name, content_clean,
+                                               (message.tags or {}).get('emotes') or "", None))
+        except Exception as e:
+            logger.error(f"❌ [TCG] Défis du t'chat : {e}")
         if content_lower.startswith("!coupe"):      # « La Bombe » : la cible coupe un fil
             try:
                 from app.services import bomb_service

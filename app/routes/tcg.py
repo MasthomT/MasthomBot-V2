@@ -445,6 +445,65 @@ async def api_daily(identity: ViewerIdentity = Depends(require_viewer)):
         _err(e)
 
 
+# ─────────────── défis de la semaine ───────────────
+@public_router.get("/api/tcg/challenges")
+async def api_challenges(period: str = "week", identity: ViewerIdentity = Depends(require_viewer)):
+    from app.services import tcg_challenges as C
+    try:
+        return await C.state(identity.user_id, period)
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.post("/api/tcg/challenges/{cid}/claim")
+async def api_challenge_claim(cid: str, period: str = "week", identity: ViewerIdentity = Depends(require_viewer)):
+    from app.services import tcg_challenges as C
+    try:
+        return await C.claim(identity.user_id, identity.login, cid, period)
+    except ValueError as e:
+        _err(e)
+
+
+@admin_router.get("/admin/api/tcg/challenges")
+async def admin_challenges(period: str = "week"):
+    from app.services import tcg_challenges as C
+    try:
+        return await C.admin_state(period)
+    except ValueError as e:
+        _err(e)
+
+
+class ChallengesPayload(BaseModel):
+    config: dict
+
+
+@admin_router.put("/admin/api/tcg/challenges")
+async def admin_challenges_save(payload: ChallengesPayload, period: str = "week"):
+    from app.services import tcg_challenges as C
+    try:
+        await C.save_config(payload.config, period)
+    except (ValueError, TypeError) as e:
+        _err(e)
+    return await C.admin_state(period)
+
+
+class ChallengesWeek(BaseModel):
+    ids: list[str] | None = None        # None = nouveau tirage au sort
+
+
+@admin_router.post("/admin/api/tcg/challenges/week")
+async def admin_challenges_week(payload: ChallengesWeek, period: str = "week"):
+    """Change les défis en cours (du jour ou de la semaine) : tirage au sort, ou ceux choisis par le streamer."""
+    from app.services import tcg_challenges as C
+    try:
+        cfg = await C.get_config(period)
+    except ValueError as e:
+        _err(e)
+    start, _ = C.bounds(period)
+    await C.week_ids(cfg, start, redraw=payload.ids is None, force=payload.ids, period=period)
+    return await C.admin_state(period)
+
+
 @public_router.post("/api/tcg/shards/buy/{kind}")
 async def api_shards_buy(kind: str, identity: ViewerIdentity = Depends(require_viewer)):
     try:

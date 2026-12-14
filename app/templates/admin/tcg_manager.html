@@ -66,6 +66,7 @@
             <div class="tab" data-tab="prop">Propositions <span id="propN" class="ml-1 text-amber-300"></span></div>
             <div class="tab" data-tab="gain">Boosters &amp; gains</div>
             <div class="tab" data-tab="rank">Classement</div>
+            <div class="tab" data-tab="defis">Défis</div>
         </div>
 
         <section id="tab-cat">
@@ -93,6 +94,37 @@
 
     <!-- (onglet Boosters & gains : injecté dans main) -->
     <template id="gainTpl">
+        <section id="tab-defis" class="hidden space-y-5">
+            <div class="panel rounded-2xl p-5 space-y-3">
+                <div class="flex gap-2 mb-1">
+                    <button class="btn" data-chp="day">☀️ Défis du jour</button>
+                    <button class="btn" data-chp="week">🎯 Défis de la semaine</button>
+                </div>
+                <h3 class="font-black text-white"><i class="fas fa-bullseye text-emerald-300 mr-1"></i><span id="chTitle">Défis de la semaine</span></h3>
+                <p class="text-xs text-slate-400" id="chHelp"></p>
+                <div class="grid grid-cols-3 gap-3 items-end">
+                    <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" id="chOn"> Défis activés</label>
+                    <div><label class="lbl" id="chPerLbl">Défis par semaine</label><input class="inp" type="number" min="1" max="6" id="chPer"></div>
+                    <div><label class="lbl">Bonus si tous réussis</label><select class="inp" id="chBonus"></select></div>
+                </div>
+            </div>
+            <div class="panel rounded-2xl p-5 space-y-3">
+                <h3 class="font-black text-white"><span id="chNow">Cette semaine</span> <span class="text-xs text-slate-400 font-normal" id="chWeekInfo"></span></h3>
+                <div id="chWeek" class="text-sm space-y-1"></div>
+                <div class="flex gap-2 flex-wrap">
+                    <button class="btn" id="chRedraw" title="Tire au sort de nouveaux défis pour la période en cours">🎲 Nouveau tirage</button>
+                    <button class="btn" id="chPick" title="Remplace les défis en cours par ceux cochés « En cours » dans la liste">📌 Utiliser les défis cochés « En cours »</button>
+                </div>
+                <p class="text-[11px] text-slate-500">Changer les défis en cours de route ne retire pas les récompenses déjà récupérées.</p>
+            </div>
+            <div class="panel rounded-2xl p-5 space-y-3">
+                <h3 class="font-black text-white">Liste des défis</h3>
+                <table class="w-full text-sm"><thead><tr class="text-slate-500 text-xs"><td>Actif</td><td>En cours</td><td>Ce qu'il faut faire</td><td>Combien</td><td>Booster</td><td>Éclats</td><td>Texte vu par les viewers</td><td></td></tr></thead><tbody id="chPool"></tbody></table>
+                <button class="btn text-xs" id="chAdd">+ défi</button>
+            </div>
+            <button class="btn btn-primary" id="chSave">Enregistrer ces défis</button>
+        </section>
+
         <section id="tab-rank" class="hidden">
             <div class="panel rounded-2xl p-4 mb-4 flex flex-wrap gap-3 items-end">
                 <div class="flex-1 min-w-[200px]"><label class="lbl">Rechercher un collectionneur</label><input class="inp" id="rkQ" placeholder="pseudo…"></div>
@@ -560,8 +592,9 @@
     // ── actions générales ──
     document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
         document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-        ['cat', 'prop', 'gain', 'rank'].forEach(k => $('tab-' + k).classList.toggle('hidden', t.dataset.tab !== k));
+        ['cat', 'prop', 'gain', 'rank', 'defis'].forEach(k => $('tab-' + k).classList.toggle('hidden', t.dataset.tab !== k));
         if (t.dataset.tab === 'rank') loadCollectors();
+        if (t.dataset.tab === 'defis') loadDefis();
         if (t.dataset.tab === 'gain') loadGain();
     });
     ['fq', 'ftype', 'frar', 'fst'].forEach(id => $(id).addEventListener('input', () => { shown = 60; renderGrid(); }));
@@ -671,6 +704,70 @@
         alert('Réglages enregistrés.' + (j.twitch ? '\nTwitch : ' + j.twitch.message : ''));
         qLoad().catch(() => {});
     };
+    // ── défis de la semaine ──
+    let CH = null, CHP = 'week';
+    const CHT = { day: { t: 'Défis du jour', now: "Aujourd'hui", per: 'Défis par jour',
+                         help: "Chaque jour à 10 h (heure de Paris), quelques petits défis sont tirés au hasard parmi ceux cochés « Actif » (sans reprendre ceux de la veille si possible). Récompenses plus modestes que la semaine. Les défis liés au live (drop, Booster du jour) sont coupés par défaut : il n'y a pas live tous les jours." },
+                  week: { t: 'Défis de la semaine', now: 'Cette semaine', per: 'Défis par semaine',
+                          help: "Chaque lundi à 10 h (heure de Paris), quelques défis sont tirés au hasard parmi ceux cochés « Actif » (sans reprendre ceux de la semaine passée si possible). Les viewers suivent leur progression et récupèrent leur récompense sur fel-x.icu/boosters. La progression compte uniquement ce qui se passe pendant la semaine." } };
+    const chUrl = (u) => u + '?period=' + CHP;
+    const chLabel = (r) => { const m = CH.metrics[r.metric]; return m ? (r.target == 1 ? m.one : m.many).replace('{n}', r.target) : ''; };
+    function chRows() {
+        const opt = (o, v) => Object.entries(o).map(([k, t]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + esc(t) + '</option>').join('');
+        const metrics = Object.fromEntries(Object.entries(CH.metrics).map(([k, m]) => [k, m.many.replace('{n}', 'N')]));
+        $('chPool').innerHTML = CH.config.pool.map((r, i) => '<tr class="border-t border-slate-800" data-i="' + i + '">'
+            + '<td class="py-1"><input type="checkbox" class="c-on"' + (r.enabled ? ' checked' : '') + '></td>'
+            + '<td><input type="checkbox" class="c-week"' + (CH.week.includes(r.id) ? ' checked' : '') + '></td>'
+            + '<td><select class="inp c-metric">' + opt(metrics, r.metric) + '</select></td>'
+            + '<td><input class="inp c-target" type="number" min="1" style="width:80px" value="' + r.target + '"></td>'
+            + '<td><select class="inp c-reward"><option value="">Rien</option>' + opt(CH.kinds, r.reward) + '</select></td>'
+            + '<td><input class="inp c-shards" type="number" min="0" style="width:90px" value="' + (r.shards || 0) + '"></td>'
+            + '<td class="text-slate-300 c-lbl">' + esc(chLabel(r)) + '</td>'
+            + '<td><button class="btn c-del" title="Retirer">✕</button></td></tr>').join('');
+        $('chPool').querySelectorAll('tr').forEach(tr => {
+            const i = +tr.dataset.i;
+            tr.querySelectorAll('select, input').forEach(el => el.oninput = () => { chRead(); tr.querySelector('.c-lbl').textContent = chLabel(CH.config.pool[i]); });
+            tr.querySelector('.c-del').onclick = () => { chRead(); CH.config.pool.splice(i, 1); chRows(); };
+        });
+    }
+    function chRead() {
+        CH.config.enabled = $('chOn').checked; CH.config.per_week = +$('chPer').value || 3; CH.config.bonus = $('chBonus').value;
+        $('chPool').querySelectorAll('tr').forEach(tr => {
+            const r = CH.config.pool[+tr.dataset.i];
+            r.enabled = tr.querySelector('.c-on').checked; r.metric = tr.querySelector('.c-metric').value;
+            r.target = Math.max(1, +tr.querySelector('.c-target').value || 1); r.reward = tr.querySelector('.c-reward').value;
+            r.shards = Math.max(0, +tr.querySelector('.c-shards').value || 0);
+        });
+    }
+    function chRender() {
+        $('chOn').checked = !!CH.config.enabled; $('chPer').value = CH.config.per_week;
+        $('chBonus').innerHTML = '<option value="">Rien</option>' + Object.entries(CH.kinds).map(([k, t]) => '<option value="' + k + '"' + (k === CH.config.bonus ? ' selected' : '') + '>' + esc(t) + '</option>').join('');
+        const end = new Date(CH.ends_at);
+        $('chWeekInfo').textContent = '· jusqu\'à ' + end.toLocaleString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+        const byId = Object.fromEntries(CH.config.pool.map(r => [r.id, r]));
+        $('chWeek').innerHTML = CH.week.length ? CH.week.map(id => byId[id] ? '<div>🎯 <b>' + esc(chLabel(byId[id])) + '</b> <span class="text-slate-400">· ' + (CH.claims[id] || 0) + ' viewer(s) ont récupéré la récompense</span></div>' : '').join('')
+            + (CH.config.bonus ? '<div class="text-slate-400">🏆 Bonus tous réussis : ' + esc(CH.kinds[CH.config.bonus] || '') + ' · ' + (CH.claims.bonus || 0) + ' viewer(s)</div>' : '')
+            : '<p class="text-slate-500">Aucun défi cette semaine.</p>';
+        chRows();
+    }
+    async function loadDefis() {
+        const T = CHT[CHP];
+        $('chTitle').textContent = T.t; $('chNow').textContent = T.now; $('chPerLbl').textContent = T.per; $('chHelp').textContent = T.help;
+        document.querySelectorAll('[data-chp]').forEach(b => b.classList.toggle('btn-primary', b.dataset.chp === CHP));
+        CH = await api(chUrl('/admin/api/tcg/challenges')); chRender();
+    }
+    document.querySelectorAll('[data-chp]').forEach(b => b.onclick = () => { CHP = b.dataset.chp; loadDefis(); });
+    $('chAdd').onclick = () => { chRead(); CH.config.pool.push({ id: (CHP === 'day' ? 'j' : 'd') + Date.now().toString(36), metric: 'boosters', target: CHP === 'day' ? 2 : 5, reward: 'booster', shards: 0, enabled: true }); chRows(); };
+    $('chSave').onclick = async () => { chRead(); CH = await send('PUT', chUrl('/admin/api/tcg/challenges'), { config: CH.config }); chRender(); alert('Défis enregistrés.'); };
+    $('chRedraw').onclick = async () => { if (!confirm('Tirer au sort de nouveaux défis maintenant ?')) return; CH = await send('POST', chUrl('/admin/api/tcg/challenges/week'), {}); chRender(); };
+    $('chPick').onclick = async () => {
+        chRead(); CH = await send('PUT', chUrl('/admin/api/tcg/challenges'), { config: CH.config });   // les défis tout juste ajoutés doivent être enregistrés
+        const rows = [...$('chPool').querySelectorAll('tr')], ids = [];
+        rows.forEach(tr => { if (tr.querySelector('.c-week').checked && CH.config.pool[+tr.dataset.i]) ids.push(CH.config.pool[+tr.dataset.i].id); });
+        if (!ids.length) return alert('Coche au moins un défi dans la colonne « En cours ».');
+        CH = await send('POST', chUrl('/admin/api/tcg/challenges/week'), { ids }); chRender();
+    };
+
     // ── classement : tous les collectionneurs, et toutes les cartes de chacun ──
     let collectors = [], col = null;
     const RORD = ['unique', 'mythique', 'legendaire', 'epique', 'rare', 'commune', 'base'];
@@ -734,7 +831,7 @@
     async function loadBanned() {
         const list = (await api('/admin/api/tcg/banned')).banned;
         $('bannedN').textContent = '(' + list.length + ')';
-        $('bannedList').innerHTML = list.length ? '<table class="w-full">' + list.map(b => '<tr class="border-t border-slate-800"><td class="py-1">' + esc(b.title || b.ref)
+        $('bannedList').innerHTML = list.length ? '<table class="w-full">' + list.map(b => '<tr class="border-t border-slate-800"><td class="py-1">' + esc(b.title || b.ref) + (b.inactive ? ' <span class="text-[10px] text-amber-300" title="Retirée pour inactivité : revient en brouillon dès que le viewer reparle dans le t\'chat">inactif · revient s\'il reparle</span>' : '')
             + '</td><td class="text-slate-400">' + esc(b.type) + '</td><td class="text-slate-500 font-mono text-xs">' + esc(b.ref) + '</td><td class="text-right"><button class="btn" data-unban="'
             + esc(b.type) + '|' + esc(b.ref) + '">Autoriser</button></td></tr>').join('') + '</table>' : '<p class="text-slate-500">Aucune.</p>';
         $('bannedList').querySelectorAll('[data-unban]').forEach(b => b.onclick = async () => {

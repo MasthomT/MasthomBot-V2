@@ -109,6 +109,9 @@ async def ensure_tables():
         # cartes supprimées à la main : la synchronisation ne les recrée plus jamais
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_banned (type TEXT NOT NULL, ref TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', "
                          "banned_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY (type, ref))")
+        # carte de viewer retirée pour inactivité : elle revient (en brouillon) dès que le viewer reparle dans le t'chat
+        await db.execute("ALTER TABLE tcg_banned ADD COLUMN IF NOT EXISTS inactive BOOLEAN NOT NULL DEFAULT FALSE")
+        await db.execute("ALTER TABLE tcg_banned ADD COLUMN IF NOT EXISTS msgs_at_ban INTEGER NOT NULL DEFAULT 0")
         await db.execute("CREATE TABLE IF NOT EXISTS tcg_emote_uses (emote_id TEXT PRIMARY KEY, uses INTEGER NOT NULL DEFAULT 0, "
                          "updated_at TIMESTAMPTZ NOT NULL DEFAULT now())")
     _ready = True
@@ -872,7 +875,7 @@ async def sync_viewers() -> dict:
     bid = settings.TWITCH_BROADCASTER_ID
     async with aiohttp.ClientSession() as s:
         cards = await _viewer_cards(s, bid)
-    counts = {"new": 0, "updated": 0, "frozen": 0, "banned": 0}
+    counts = {"new": 0, "updated": 0, "frozen": 0, "banned": 0, "revived": 0}
     async with get_db_connection() as db:
         await _retype_people(db, cards)
         locked = await _locked_rarities(db)
@@ -884,10 +887,10 @@ async def sync_viewers() -> dict:
                 c["rarity"] = lr
             res = await _upsert(db, c)
             counts[res] += 1
-            if res == "new" and auto_pub:       # les cartes Viewer sont déjà en circulation : la nouvelle sort direct
+            if res == "new" and auto_pub:       # les cartes Viewer sont déjà en circulation : la nouvelle sort direct (une carte revenue reste en brouillon)
                 await db.execute("UPDATE tcg_cards SET status = 'published', published_at = now() WHERE type = $1 AND ref = $2", (c["type"], c["ref"]))
         counts["removed"] = await _prune_viewers(db, {c["ref"] for c in cards})
-    if counts["new"]:
+    if counts["new"] or counts["revived"]:
         logger.info(f"🃏 [TCG] Cartes Viewer : {counts}")
     return counts
 
@@ -941,8 +944,11 @@ async def _upsert(db, card: dict):
     cur = await db.execute("SELECT id, status, rarity_locked, edited FROM tcg_cards WHERE type = $1 AND ref = $2", (card["type"], card["ref"]))
     row = await cur.fetchone()
     info = json.dumps(card.get("info", []), ensure_ascii=False)
+    revived = False
     if not row and await _is_banned(db, card["type"], card["ref"]):
-        return "banned"
+        if not await _revive_inactive(db, card["type"], card["ref"]):
+            return "banned"
+        revived = True
     if not row:
         await db.execute(
             "INSERT INTO tcg_cards (type, ref, title, subtitle, image, avatar, info, flavor, link, link_label, signature, "
@@ -950,7 +956,9 @@ async def _upsert(db, card: dict):
             (card["type"], card["ref"], card["title"], card.get("subtitle", ""), card.get("image", ""), card.get("avatar", ""), info,
              card.get("flavor", ""), card.get("link", ""), card.get("link_label", ""), card.get("signature", ""),
              card["attack"], card["defense"], card["rarity"], float(card.get("score", 0)), card.get("media", ""), card.get("variant", "")))
-        return "new"
+        if revived:
+            logger.info(f"🃏 [TCG] {card['title']} reparle dans le t'chat : sa carte Viewer revient en brouillon.")
+        return "revived" if revived else "new"
     if row["status"] != "draft":
         return "frozen"
     sets = ["image = $1", "avatar = $2", "info = $3", "attack = $4", "defense = $5", "score = $6", "link = $7", "media = $8"]
@@ -963,6 +971,29 @@ async def _upsert(db, card: dict):
     vals.append(row["id"])
     await db.execute(f"UPDATE tcg_cards SET {', '.join(sets)} WHERE id = ${len(vals)}", tuple(vals))
     return "updated"
+
+
+async def _revive_inactive(db, type_: str, ref: str) -> bool:
+    """Carte retirée pour inactivité : si le viewer a écrit dans le t'chat depuis, on la lève de la liste noire."""
+    if type_ not in PEOPLE:
+        return False
+    row = await (await db.execute(
+        "SELECT b.type FROM tcg_banned b JOIN viewers v ON v.twitch_id = b.ref WHERE b.ref = $1 AND b.type = ANY($2::text[]) "
+        "AND b.inactive AND coalesce(v.messages, 0) > b.msgs_at_ban", (ref, list(PEOPLE)))).fetchone()
+    if not row:
+        return False
+    await db.execute("DELETE FROM tcg_banned WHERE ref = $1 AND type = ANY($2::text[])", (ref, list(PEOPLE)))
+    return True
+
+
+async def ban_inactive(card_ids: list) -> int:
+    """Retire des cartes Viewer pour inactivité (elles reviendront en brouillon si le viewer reparle)."""
+    async with get_db_connection() as db:
+        cur = await db.execute(
+            "INSERT INTO tcg_banned (type, ref, title, inactive, msgs_at_ban) SELECT c.type, c.ref, c.title, TRUE, coalesce(v.messages, 0) "
+            "FROM tcg_cards c LEFT JOIN viewers v ON v.twitch_id = c.ref WHERE c.id = ANY($1::int[]) AND c.ref IS NOT NULL "
+            "ON CONFLICT (type, ref) DO UPDATE SET inactive = TRUE, msgs_at_ban = EXCLUDED.msgs_at_ban RETURNING ref", (list(card_ids),))
+        return len(await cur.fetchall())
 
 
 async def _is_banned(db, type_: str, ref: str) -> bool:
@@ -987,7 +1018,7 @@ async def unban_card(type_: str, ref: str):
 async def list_banned() -> list:
     await ensure_tables()
     async with get_db_connection() as db:
-        return [dict(r) for r in await (await db.execute("SELECT type, ref, title, banned_at FROM tcg_banned ORDER BY banned_at DESC")).fetchall()]
+        return [dict(r) for r in await (await db.execute("SELECT type, ref, title, banned_at, inactive FROM tcg_banned ORDER BY banned_at DESC")).fetchall()]
 
 
 async def _locked_rarities(db) -> dict:
@@ -1163,7 +1194,7 @@ async def sync_all() -> dict:
                 link=f"https://www.twitch.tv/{u['login']}", link_label="Chaîne",
                 rarity=prar[k], score=p["followers"], attack=power(pf[k], prar[k], k + "a"), defense=power(pr[k], prar[k], k + "d")))
 
-        counts = {"new": 0, "updated": 0, "frozen": 0, "banned": 0}
+        counts = {"new": 0, "updated": 0, "frozen": 0, "banned": 0, "revived": 0}
         async with get_db_connection() as db:
             await _retype_people(db, viewer_cards)
             locked = await _locked_rarities(db)
