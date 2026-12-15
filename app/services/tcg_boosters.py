@@ -63,6 +63,8 @@ DEFAULT_CONFIG = {
     # Le nombre suit la quantité : palier 5 subs = 5 Premium → 7 subs = 7 Premium.
     "gifts": [[1, "xl", 1], [5, "premium", 5], [20, "deluxe", 15]],
     "gift_weight": {"t1": 1, "t2": 2, "t3": 5},
+    # sapin de Noël du site (secret) : un cadeau par viewer, cliquable jusqu'à `until` inclus ; partage possible dans le salon Discord `discord`
+    "sapin": {"enabled": True, "kind": "ultimate", "count": 5, "until": "2026-12-25", "discord": "1579446949621538817"},
     "daily": {"enabled": True, "kind": "booster", "hour": 10, "alert_sec": 60, "combo": [[4, "xl"], [7, "premium"], [10, "deluxe"]]},  # booster gratuit sur fel-x.icu, un par jour, remis à zéro à `hour` h (heure de Paris)     # un sub offert tier 2 compte pour 2 subs tier 1, un tier 3 pour 5 (comme leur prix)
     "bits": [[100, "booster", 1], [300, "xl", 1], [500, "premium", 1], [2500, "deluxe", 2], [5000, "deluxe", 5], [10000, "ultimate", 5]],
     "raid": {"enabled": True, "raider_card_per_viewer": True, "viewer_cards": 3, "window_min": 5},
@@ -230,6 +232,16 @@ def clean_config(new: dict, current: dict) -> dict:
         if isinstance(new["daily"].get("combo"), list):
             tiers = [[max(2, min(1000, int(t[0]))), kind(t[1])] for t in new["daily"]["combo"] if len(t) >= 2 and kind(t[1])]
             cfg["daily"]["combo"] = sorted({t[0]: t for t in tiers}.values())
+    if isinstance(new.get("sapin"), dict):
+        sp = new["sapin"]
+        until = str(sp.get("until") or cfg["sapin"]["until"])[:10]
+        try:
+            datetime.strptime(until, "%Y-%m-%d")
+        except ValueError:
+            until = cfg["sapin"]["until"]
+        chan = "".join(ch for ch in str(sp.get("discord") if sp.get("discord") is not None else cfg["sapin"].get("discord", "")) if ch.isdigit())[:25]
+        cfg["sapin"] = {"enabled": bool(sp.get("enabled")), "kind": kind(sp.get("kind")) or "ultimate",
+                        "count": max(1, min(20, int(sp.get("count") or 1))), "until": until, "discord": chan}
     if isinstance(new.get("gift_weight"), dict):
         cfg["gift_weight"] = {t: max(1, min(50, int(new["gift_weight"].get(t) or 1))) for t in ("t1", "t2", "t3")}
     if isinstance(new.get("trophy"), dict):

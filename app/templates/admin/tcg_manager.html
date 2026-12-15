@@ -139,6 +139,18 @@
         <section id="tab-gain" class="hidden space-y-5">
             <div class="masonry">
                 <div class="panel rounded-2xl p-5 space-y-3">
+                    <h3 class="font-black text-white">🎄 Sapin de Noël du site</h3>
+                    <p class="text-xs text-slate-400"><b>Secret</b> : le petit sapin en bas à droite de fel-x.icu (pendant la décoration de Noël) ne montre rien de spécial. Un viewer qui clique dessus voit une carte « Bravo, tu as trouvé le secret du site » et reçoit, <b>une seule fois</b>, les boosters ci-dessous. Il peut ensuite l'annoncer sur Discord (sans dire où, ni ce que ça rapporte).</p>
+                    <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="sapin.enabled"> Cadeau actif</label>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div><label class="lbl">Booster offert</label><select class="inp kind" data-c="sapin.kind"></select></div>
+                        <div><label class="lbl">Combien</label><input class="inp" type="number" min="1" max="20" data-c="sapin.count"></div>
+                        <div><label class="lbl">Jusqu'au (inclus)</label><input class="inp" type="date" data-c="sapin.until"></div>
+                        <div class="col-span-3"><label class="lbl">Salon Discord du partage (ID, vide = pas de partage)</label><input class="inp" data-c="sapin.discord" placeholder="1579446949621538817"></div>
+                    </div>
+                    <p class="text-[11px] text-slate-500" id="sapinStats"></p>
+                </div>
+                <div class="panel rounded-2xl p-5 space-y-3">
                     <h3 class="font-black text-white"><i class="fas fa-gift text-indigo-400 mr-1"></i>Récompense « booster du live » (points de chaîne)</h3>
                     <p class="text-xs text-slate-400">Une fois par live et par viewer (au-delà, le bot rembourse les points). Créée sur Twitch à l'enregistrement.</p>
                     <label class="flex items-center gap-2 text-sm font-bold"><input type="checkbox" data-c="reward.enabled"> Active sur Twitch</label>
@@ -690,6 +702,7 @@
         });
         tierRows('tiers-gifts', gcfg.gifts); tierRows('tiers-combo', gcfg.reward.combo || []); tierRows('tiers-daily-combo', gcfg.daily.combo || []); tierRows('tiers-bits', gcfg.bits); tierRows('tiers-shop', gcfg.recycle.shop);
         loadShards();
+        api('/admin/api/tcg/sapin').then(st => { $('sapinStats').textContent = st.claims + ' viewer(s) ont trouvé le secret · ' + st.boosters + ' boosters distribués · ' + st.shared + ' partage(s) sur Discord.'; }).catch(() => {});
         $('rewardState').textContent = gcfg.reward.reward_id ? 'Récompense créée sur Twitch.' : "Pas encore créée sur Twitch : coche « Active » et enregistre.";
         (gcfg.rewards || []).forEach((r, i) => { const el = $('rwState' + i); if (el) el.textContent = r.reward_id ? '· créée sur Twitch' : '· pas encore créée'; });
         $('hist').innerHTML = j.history.length ? '<table class="w-full">' + j.history.map(h => '<tr class="border-t border-slate-800"><td class="py-1">' + esc(h.owner_name) + '</td><td>' + esc(h.name)

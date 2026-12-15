@@ -446,6 +446,36 @@ async def api_daily(identity: ViewerIdentity = Depends(require_viewer)):
 
 
 # ─────────────── défis de la semaine ───────────────
+@public_router.get("/api/tcg/sapin")
+async def api_sapin(identity: ViewerIdentity = Depends(require_viewer)):
+    from app.services import tcg_sapin as SP
+    return await SP.state(identity.user_id)
+
+
+@public_router.post("/api/tcg/sapin/claim")
+async def api_sapin_claim(identity: ViewerIdentity = Depends(require_viewer)):
+    from app.services import tcg_sapin as SP
+    try:
+        return await SP.claim(identity.user_id, identity.login)
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.post("/api/tcg/sapin/share")
+async def api_sapin_share(identity: ViewerIdentity = Depends(require_viewer)):
+    from app.services import tcg_sapin as SP
+    try:
+        return await SP.share(identity.user_id, identity.login)
+    except ValueError as e:
+        _err(e)
+
+
+@admin_router.get("/admin/api/tcg/sapin")
+async def admin_sapin():
+    from app.services import tcg_sapin as SP
+    return await SP.admin_stats()
+
+
 @public_router.get("/api/tcg/challenges")
 async def api_challenges(period: str = "week", identity: ViewerIdentity = Depends(require_viewer)):
     from app.services import tcg_challenges as C
