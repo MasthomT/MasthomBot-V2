@@ -265,6 +265,21 @@ async def update_viewer_stats(username: str, messages_add: int = 0, watchtime_ad
         logger.error(f"❌ [DB ERROR] Erreur update_viewer_stats : {e}")
         return False
 
+# Compteurs « en une fois » (trophées Nuit Blanche, Spammeur Fou…) : une session = présence sans trou de plus de 90 min.
+# Quand la session précédente est trop vieille, les trois compteurs repartent de zéro ensemble.
+SESSION_GAP = "90 minutes"
+
+
+async def bump_session(conn, twitch_id: str, watch_s: int = 0, messages: int = 0, gifts: int = 0) -> None:
+    await conn.execute(f"""
+        UPDATE viewers SET
+            watchtime_session = (CASE WHEN session_at > NOW() - INTERVAL '{SESSION_GAP}' THEN COALESCE(watchtime_session, 0) ELSE 0 END) + $2,
+            messages_session = (CASE WHEN session_at > NOW() - INTERVAL '{SESSION_GAP}' THEN COALESCE(messages_session, 0) ELSE 0 END) + $3,
+            gifts_session = (CASE WHEN session_at > NOW() - INTERVAL '{SESSION_GAP}' THEN COALESCE(gifts_session, 0) ELSE 0 END) + $4,
+            session_at = NOW()
+        WHERE twitch_id = $1""", (str(twitch_id), watch_s, messages, gifts))
+
+
 async def add_experience(twitch_id: str, username: str, amount: int, event_type: str = "event", details: str = "") -> None:
     try:
         async with get_db_connection() as db:

@@ -39,6 +39,48 @@ async def trophy_booster(twitch_id, username: str, tier: str, label: str) -> str
 
 logger = logging.getLogger("masthbot.trophies")
 
+LIVE_MIN_VIEWERS = 10      # un jour compte comme « jour de live » si au moins 10 viewers ont été présents
+PRESENT_MIN_S = 300        # présent = au moins 5 minutes de présence ce jour-là
+
+
+async def ensure_columns(conn):
+    await conn.execute("ALTER TABLE viewers ADD COLUMN IF NOT EXISTS session_at TIMESTAMPTZ")
+    await conn.execute("ALTER TABLE viewers ADD COLUMN IF NOT EXISTS streak_best INTEGER NOT NULL DEFAULT 0")
+
+
+async def update_streaks(conn) -> int:
+    """Séries de lives d'affilée (Très ponctuel) : streak_days = série en cours, streak_best = meilleure série.
+    Les jours sans live ne cassent pas la série ; le live du jour ne la casse pas tant qu'il n'est pas fini."""
+    days = [r["day"] for r in await (await conn.execute(
+        "SELECT day FROM viewer_daily_stats WHERE watchtime > 0 GROUP BY day HAVING count(*) >= $1 ORDER BY day", (LIVE_MIN_VIEWERS,))).fetchall()]
+    if not days:
+        return 0
+    pos = {d: i for i, d in enumerate(days)}
+    seen = {}
+    me = str(settings.TWITCH_BROADCASTER_ID or "")
+    for r in await (await conn.execute("SELECT twitch_id, day FROM viewer_daily_stats WHERE watchtime >= $1", (PRESENT_MIN_S,))).fetchall():
+        if r["day"] in pos and r["twitch_id"] != me:          # le streamer est à tous ses lives : il ne compte pas
+            seen.setdefault(r["twitch_id"], set()).add(pos[r["day"]])
+    today = datetime.now().date()
+    last = len(days) - 1
+    ids, cur_l, best_l = [], [], []
+    for tid, idx in seen.items():
+        best = run = 0
+        prev = None
+        for i in sorted(idx):
+            run = run + 1 if prev is not None and i == prev + 1 else 1
+            best = max(best, run)
+            prev = i
+        end = last if last in idx or days[last] != today else last - 1      # live du jour pas encore vu : on regarde la veille
+        cur = run if prev == end else 0
+        ids.append(tid); cur_l.append(cur); best_l.append(best)
+    cur = await conn.execute("""
+        UPDATE viewers v SET streak_days = s.cur, streak_best = GREATEST(COALESCE(v.streak_best, 0), s.best)
+        FROM unnest($1::text[], $2::int[], $3::int[]) AS s(tid, cur, best)
+        WHERE v.twitch_id = s.tid AND (COALESCE(v.streak_days, 0) <> s.cur OR COALESCE(v.streak_best, 0) < s.best)
+        RETURNING v.twitch_id""", (ids, cur_l, best_l))
+    return len(await cur.fetchall())
+
 async def auto_trophy_routine():
     """Scanne les viewers pour décerner les trophées selon TOUTES les stats exhaustives du panel."""
     logger.info("🏆 [TROPHY ENGINE] Démarrage du moteur de succès universel.")
@@ -48,6 +90,11 @@ async def auto_trophy_routine():
     while True:
         try:
             async with get_db_connection() as conn:
+                await ensure_columns(conn)
+                try:
+                    await update_streaks(conn)
+                except Exception as e:
+                    logger.error(f"❌ [TROPHY ENGINE] Séries de lives : {e}")
                 c1 = await conn.execute("""
                     SELECT * FROM trophy_list 
                     WHERE condition_type != 'none' 
@@ -66,7 +113,7 @@ async def auto_trophy_routine():
                     'first_count', 'deuz_count', 'troiz_count', 'bombs_won', 'bombs_lost', 'words_guessed',
                     'roast_level', 'ai_prompts', 'is_mod', 'is_artist',
                     'games_rank_s_count', 'games_rank_a_count', 'games_rank_b_count', 'games_rank_c_count',
-                    'poll_votes_count', 'questions_asked_count'
+                    'poll_votes_count', 'questions_asked_count', 'streak_best'
                 ]
                 
                 for rule in rules:
@@ -87,6 +134,13 @@ async def auto_trophy_routine():
                     elif c_type == 'level':
                         target_col = 'points'
                         target_val = int(100 * (c_val ** 2.2))
+                    elif c_type == 'streak_days':
+                        target_col = 'streak_best'          # meilleure série de lives d'affilée (pas seulement celle en cours)
+                    elif c_type == 'all_trophies':
+                        # tous les trophées automatiques (les trophées donnés à la main ne sont pas exigés)
+                        custom_where = ("(SELECT count(*) FROM viewer_trophies vt JOIN trophy_list tl ON tl.id = vt.trophy_id "
+                                        "WHERE vt.twitch_id = viewers.twitch_id AND tl.id <> $1 AND tl.condition_type <> 'none') >= "
+                                        "(SELECT count(*) FROM trophy_list WHERE id <> $1 AND condition_type <> 'none')")
                     elif c_type == 'has_context':
                         custom_where = "(nickname IS NOT NULL OR favorite_game IS NOT NULL OR vibe IS NOT NULL OR useless_talent IS NOT NULL)"
                     elif c_type == 'has_web_login':

@@ -10,6 +10,7 @@ from twitchio.ext import routines
 from app.core.config import settings
 from app.services.credits_service import credits_service
 from app.core.database import get_db_connection
+from app.repositories import viewer_repo
 from app.core import settings_cache
 from app.services.label_service import write_label, lire_fichier_label
 from app.services import twitch_common
@@ -87,6 +88,7 @@ class TimersMixin:
                                     points_gained = viewer_daily_stats.points_gained + EXCLUDED.points_gained
                             """, (t_id, exp_to_give))
                             
+                            await viewer_repo.bump_session(conn, t_id, watch_s=60)
                             credits_service.add_watchtime(c['user_name'], 1)
                             count += 1
                         except Exception as e:
@@ -124,6 +126,7 @@ class TimersMixin:
                                         watchtime = viewer_daily_stats.watchtime + 60,
                                         points_gained = viewer_daily_stats.points_gained + EXCLUDED.points_gained
                                 """, (t_id, exp_to_give))
+                                await viewer_repo.bump_session(conn, t_id, watch_s=60)
                                 credits_service.add_watchtime(chatter.name, 1)
                                 count_fb += 1
 

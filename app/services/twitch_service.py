@@ -438,6 +438,11 @@ class MasthbotTwitch(ChatCommandsMixin, TimersMixin, commands.Bot):
                     )
 
                     if reply:
+                        try:   # trophée Human VS Robot : messages auxquels Félix a répondu
+                            async with get_db_connection() as _c:
+                                await _c.execute("UPDATE viewers SET ai_prompts = COALESCE(ai_prompts, 0) + 1 WHERE twitch_id = $1", (str(message.author.id),))
+                        except Exception as _e:
+                            logger.error(f"❌ [TROPHÉES] Compteur IA : {_e}")
                         await self._handle_helix_actions(reply, is_admin=is_mod)
                         final_text = re.sub(r"\[.*?\]", "", reply).strip()
                         if final_text:

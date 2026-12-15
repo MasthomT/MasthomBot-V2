@@ -337,6 +337,12 @@ async def eventsub_routine():
                                     _fire_alert_bg("subgift", user_name, count=count)
 
                                     await update_viewer_stat(user_id, user_name, "gifts_count", count, increment=True)
+                                    try:   # trophée « en une fois » : subs offerts pendant ce live
+                                        if user_id and conf.get("personal_last_live_id"):
+                                            async with get_db_connection() as _c:
+                                                await viewer_repo.bump_session(_c, user_id, gifts=count)
+                                    except Exception as _e:
+                                        logger.error(f"❌ [TROPHÉES] Subs offerts de la session : {_e}")
 
                                     credits_service.log_event("gifters", user_name, f"{count} Subs offerts")
                                     await viewer_repo.add_experience(user_id, user_name, total_xp, "SUBGIFT", f"Offre {count} Subs Tier {tier}")

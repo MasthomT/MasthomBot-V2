@@ -244,19 +244,32 @@ async def note_chat(user_id: str, name: str, content: str, emotes_tag: str, is_l
     from app.core.config import settings
     from app.services import tcg_service as T
     uid = str(user_id or "")
+    if not uid or uid == str(settings.TWITCH_BROADCASTER_ID) or T.is_bot_name(name or ""):
+        return
+    is_cmd = (content or "").lstrip().startswith("!")
+    all_emotes = T.emote_counts(emotes_tag or "")
+    try:   # trophées Langage des Signes / Mr. & Mrs. Robot : toutes les emotes et commandes, live ou pas
+        if is_cmd or all_emotes:
+            async with get_db_connection() as db:
+                await db.execute("UPDATE viewers SET emotes_global = COALESCE(emotes_global, 0) + $2, commands_global = COALESCE(commands_global, 0) + $3 "
+                                 "WHERE twitch_id = $1", (uid, sum(all_emotes.values()), 1 if is_cmd else 0))
+    except Exception as e:
+        logger.debug(f"[TROPHÉES] Emotes / commandes : {e}")
     if is_live is None:
         is_live = bool(await B._live_id())
-    if not is_live or not uid or uid == str(settings.TWITCH_BROADCASTER_ID) or T.is_bot_name(name or ""):
+    if not is_live:
         return
     try:
         await ensure_tables()
-        counts = {"cmd" if (content or "").lstrip().startswith("!") else "msg": 1}
+        counts = {"cmd" if is_cmd else "msg": 1}
         mine = await _channel_emotes()
-        em = sum(n for eid, n in T.emote_counts(emotes_tag or "").items() if eid in mine)
+        em = sum(n for eid, n in all_emotes.items() if eid in mine)
         if em:
             counts["emote"] = em
         hour = datetime.now(B.PARIS).replace(minute=0, second=0, microsecond=0)
         async with get_db_connection() as db:
+            from app.repositories import viewer_repo
+            await viewer_repo.bump_session(db, uid, messages=1)          # trophée Spammeur Fou : messages pendant ce live
             for kind, n in counts.items():
                 await db.execute("INSERT INTO tcg_chat_counts (owner_id, hour, kind, n) VALUES ($1, $2, $3, $4) ON CONFLICT (owner_id, hour, kind) "
                                  "DO UPDATE SET n = tcg_chat_counts.n + EXCLUDED.n", (uid, hour, kind, n))
