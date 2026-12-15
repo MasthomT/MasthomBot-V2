@@ -5,6 +5,15 @@ html.lbl-wait { visibility: hidden; }
 body, .container, #chiffre, #horloge, #text-container, .cursor, #lbl-measure { white-space: nowrap; }
 #chiffre, #horloge, #text-container, .cursor, #lbl-measure { font-size: calc(1em * var(--fit, 1)); }
 #lbl-measure { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+/* Centrage vertical identique pour tous les labels et tous les thèmes : la boîte occupe toute la hauteur de la source,
+   chaque élément a une ligne de 1em, puis center() corrige le décalage propre à la police (voir plus bas). */
+html { height: 100%; }
+body { height: 100% !important; margin: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; box-sizing: border-box;
+       display: flex !important; align-items: center !important; }
+.container { align-items: center !important; }
+.logo { line-height: 1 !important; display: flex !important; align-items: center; }
+.logo i, .logo > span { line-height: 1 !important; display: block; position: relative; top: var(--lbl-icon-dy, 0px); }
+#chiffre, #horloge, #text-container, .cursor { line-height: 1 !important; position: relative; top: var(--lbl-text-dy, 0px); }
 </style>
 <style id="lbl-style"></style>
 <script>
@@ -292,6 +301,52 @@ body, .container, #chiffre, #horloge, #text-container, .cursor, #lbl-measure { w
         }
         root.style.setProperty('--fit', f.toFixed(3));
     }
+    // ── Centrage optique : la police dit où est sa ligne de base, le canvas dit où est l'encre des lettres.
+    // On place le milieu entre la ligne de base et le haut des lettres (sans les jambages des g, p, q…) au milieu de la barre.
+    var cv = null;
+    function inkShift(el, txt) {
+        if (!el || !txt) return 0;
+        var cs = getComputedStyle(el);
+        cv = cv || document.createElement('canvas');
+        var c = cv.getContext('2d');
+        c.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+        var m = c.measureText(txt);
+        if (m.fontBoundingBoxAscent == null) return 0;            // navigateur trop ancien : on ne touche à rien
+        var A = m.fontBoundingBoxAscent, D = m.fontBoundingBoxDescent, inkTop = m.actualBoundingBoxAscent;
+        // ligne de 1em : la ligne de base est à (A − D)/2 sous le milieu ; l'encre utile va de la ligne de base à inkTop au-dessus
+        var dy = inkTop / 2 - (A - D) / 2;
+        return Math.max(-20, Math.min(20, Math.round(dy * 2) / 2));
+    }
+    function center() {
+        var el = textEl();
+        if (el) {
+            var full = (el.id === 'text-container' && window.lblFullText != null) ? String(window.lblFullText) : (el.textContent || '');
+            full = full.replace(/\s+/g, '') || '0';
+            if (getComputedStyle(el).textTransform === 'uppercase') full = full.toUpperCase();
+            root.style.setProperty('--lbl-text-dy', inkShift(el, full) + 'px');
+        }
+        var i = document.querySelector('.logo i'), sp = document.querySelector('.logo > span');
+        if (i) {
+            var ch = (getComputedStyle(i, '::before').content || '').replace(/^["']|["']$/g, '');
+            var ics = getComputedStyle(i, '::before');
+            if (ch && ch !== 'none') {
+                cv = cv || document.createElement('canvas');
+                var c = cv.getContext('2d');
+                c.font = ics.fontWeight + ' ' + getComputedStyle(i).fontSize + ' ' + ics.fontFamily;
+                var m = c.measureText(ch);
+                if (m.fontBoundingBoxAscent != null) {
+                    var dy = (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 - (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2;
+                    root.style.setProperty('--lbl-icon-dy', Math.max(-20, Math.min(20, Math.round(dy * 2) / 2)) + 'px');
+                }
+            }
+        } else if (sp) {
+            root.style.setProperty('--lbl-icon-dy', inkShift(sp, sp.textContent || '') + 'px');
+        } else {
+            root.style.setProperty('--lbl-icon-dy', '0px');
+        }
+    }
+    var fit0 = fit;
+    fit = function () { fit0(); try { center(); } catch (e) {} };
     window.lblFit = fit;
     whenReady(function () {
         var el = textEl();

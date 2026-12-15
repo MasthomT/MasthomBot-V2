@@ -95,6 +95,11 @@ STATIC_WIDGETS = [
     _w("lbl_raid",      "Label · Dernier raid",     "Labels", "/overlay/label/raid",    0, 518, 460, 50, x=20, y=740),
 ]
 STATIC_KEYS = {w["key"] for w in STATIC_WIDGETS}
+# Labels : cadre de la hauteur du label (largeur 1920 gardée pour les longs pseudos). Le label se centre verticalement
+# dans son cadre (voir labels/_style.html) : même alignement pour tous les labels et tous les thèmes.
+for _lw in STATIC_WIDGETS:
+    if _lw["group"] == "Labels":
+        _lw["ny"], _lw["fh"] = 0, _lw["nh"]
 
 _table_ready = False
 
