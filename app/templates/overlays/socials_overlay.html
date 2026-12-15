@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Réseaux sociaux</title>
+<!-- Bandeau des réseaux sociaux (remplace le widget StreamElements) : réglages dans l'admin, Overlays OBS → Réseaux -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Spartan:300,400,700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<style>
+    html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; width: 100%; height: 100%; }
+    #stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+    .slide { display: flex; align-items: center; justify-content: center; gap: .3em; white-space: nowrap;
+             font-family: 'Spartan', 'League Spartan', sans-serif; line-height: 1; position: relative; top: 30px;
+             opacity: 0; will-change: transform, opacity; }
+    .slide i { font-size: 1em; line-height: 1; }
+    .slide i.fa-youtube { font-size: 1.32em; }
+    .slide svg.ico { height: 1em; width: auto; fill: currentColor; }
+    .slide.in  { animation: inLeft var(--in, 1s) both; }
+    .slide.out { animation: outRight var(--out, .4s) both; }
+    @keyframes inLeft  { from { opacity: 0; transform: translate3d(-100%, 0, 0); } to { opacity: 1; transform: none; } }
+    @keyframes outRight { from { opacity: 1; transform: none; } to { opacity: 0; transform: translate3d(100%, 0, 0); } }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script>(function(){var s=document.createElement('script');s.src='/static/theme.js?t='+Date.now();document.head.appendChild(s);})();</script>
+<script>
+(() => {
+    const stage = document.getElementById('stage');
+    let cfg = null, i = -1, timer = null;
+    const wait = (ms) => new Promise(r => { timer = setTimeout(r, ms); });
+
+    async function load() {
+        try {
+            const r = await fetch('/api/reseaux?t=' + Date.now(), { cache: 'no-store' });
+            if (r.ok) { cfg = await r.json(); document.body.classList.toggle('no-theme', cfg.theme === false); }
+        } catch (e) { /* bot injoignable : on garde les derniers réglages */ }
+    }
+
+    function draw(item) {
+        const net = (cfg.networks || {})[item.network] || {};
+        const el = document.createElement('div');
+        el.className = 'slide';
+        el.style.color = cfg.color;
+        el.style.fontSize = cfg.size + 'px';
+        el.style.fontWeight = cfg.weight;
+        el.style.setProperty('--in', cfg.in_sec + 's');
+        el.style.setProperty('--out', cfg.out_sec + 's');
+        let ic;
+        if (item.network === 'twitch') {                  // Twitch en contour, comme l'ancien widget (Font Awesome 5)
+            ic = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            ic.setAttribute('viewBox', '0 0 448 512'); ic.setAttribute('class', 'ico');
+            ic.innerHTML = '<path d="M40.1 32L10 108.9v314.3h107V480h60.2l56.8-56.8h87l117-117V32H40.1zm357.8 254.1L331 353H224l-56.8 56.8V353H76.9V72.1h321v214zM331 149v116.9h-40.1V149H331zm-107 0v116.9h-40.1V149H224z"/>';
+        } else {
+            ic = document.createElement('i');
+            ic.className = net.icon || '';
+        }
+        const name = document.createElement('span');
+        name.textContent = item.handle;
+        el.append(ic, name);
+        return el;
+    }
+
+    async function loop() {
+        await load();
+        let sinceLoad = 0;
+        for (;;) {
+            const items = cfg ? (cfg.items || []).filter(x => x.enabled) : [];
+            if (!items.length) { stage.innerHTML = ''; await wait(15000); await load(); continue; }
+            i = (i + 1) % items.length;
+            const el = draw(items[i]);
+            stage.replaceChildren(el);
+            el.classList.add('in');
+            await wait((cfg.in_sec + cfg.display_sec) * 1000);
+            el.classList.remove('in');
+            el.style.opacity = 1;
+            el.classList.add('out');
+            await wait(cfg.out_sec * 1000);
+            el.remove();
+            await wait(cfg.gap_sec * 1000);
+            if (i === items.length - 1 || ++sinceLoad > 20) { sinceLoad = 0; await load(); }   // nouveaux réglages pris à chaque tour
+        }
+    }
+    loop();
+})();
+</script>
+</body>
+</html>

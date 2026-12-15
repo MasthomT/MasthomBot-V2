@@ -5,7 +5,8 @@
     try { base = new URL(document.currentScript.src).origin; } catch (e) {}
     var path = location.pathname.replace(/\/+$/, '');
     var page = null;
-    else if (path === '/overlay/twitch_poll') page = 'twitch_poll';
+    if (path === '/overlay/twitch_poll') page = 'twitch_poll';
+    else if (path === '/overlay/reseaux') page = 'reseaux';
     else if (path === '/overlay/trophies') page = 'trophies';
     else if (path === '/overlay/time') page = 'time';
     else if (path === '/overlay/credits') page = 'credits';
@@ -82,6 +83,12 @@
                 + (spooky ? '.main-title::before{content:"🎃 "}.main-title::after{content:" 🎃"}'
                           + '.section-title::before{content:"🦇 "}.section-title::after{content:" 🦇"}'
                           + '.sub-title::before{content:"👻 "}.sub-title::after{content:" 👻"}' : '');
+        },
+        reseaux: function (a, a2, F) {     // bandeau des réseaux : désactivable dans l'admin (classe no-theme sur body)
+            var S = 'body:not(.no-theme) ';
+            return (a ? S + '.slide i,' + S + '.slide svg.ico{color:' + light(a, 0.15) + ' !important;filter:drop-shadow(0 0 8px ' + rgba(a, 0.8) + ')}'
+                + S + '.slide span{text-shadow:0 0 14px ' + rgba(a, 0.75) + ',0 2px 6px rgba(0,0,0,.6)}' : '')
+                + (F ? S + '.slide{font-family:' + F + ' !important;font-weight:700 !important}' : '');
         },
         brb: function (a, a2, F) {
             return (a ? '#container{border-color:' + a + ' !important}.bottom-bar{border-top-color:' + a + ' !important}'

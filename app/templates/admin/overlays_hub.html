@@ -30,17 +30,19 @@
                 <div class="tab" data-tab="scene"><i class="fas fa-layer-group mr-2"></i>Scène OBS</div>
                 <div class="tab" data-tab="alerts"><i class="fas fa-ghost mr-2"></i>Alertes</div>
                 <div class="tab" data-tab="themes"><i class="fas fa-palette mr-2"></i>Thèmes</div>
+                <div class="tab" data-tab="reseaux"><i class="fas fa-share-nodes mr-2"></i>Réseaux</div>
             </nav>
         </header>
 
         <iframe class="frame" id="frame-scene"  data-src="/admin/scene?embed=1"  title="Scène OBS"></iframe>
         <iframe class="frame" id="frame-alerts" data-src="/admin/alerts?embed=1" title="Alertes"></iframe>
         <iframe class="frame" id="frame-themes" data-src="/admin/themes?embed=1" title="Thèmes"></iframe>
+        <iframe class="frame" id="frame-reseaux" data-src="/admin/reseaux?embed=1" title="Réseaux sociaux"></iframe>
     </main>
 
 <script>
 (function () {
-    const names = ['scene', 'alerts', 'themes'];
+    const names = ['scene', 'alerts', 'themes', 'reseaux'];
     const OLD = { labels: 'themes', titres: 'themes' };   // anciens onglets fusionnés dans « Thèmes »
     function show(name) {
         name = OLD[name] || name;

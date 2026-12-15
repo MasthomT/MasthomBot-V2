@@ -245,6 +245,9 @@ app.include_router(alerts_admin.admin_router)
 from app.routes import tcg as tcg_routes   # avant scene : /overlay/tcg ne doit pas être pris pour une scène
 app.include_router(tcg_routes.public_router)
 app.include_router(tcg_routes.admin_router)
+from app.routes import socials as socials_routes   # avant scene : /overlay/reseaux ne doit pas être pris pour une scène
+app.include_router(socials_routes.public_router)
+app.include_router(socials_routes.admin_router)
 app.include_router(scene.router)
 
 # ==========================================

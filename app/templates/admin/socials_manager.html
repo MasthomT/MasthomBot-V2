@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Administration - Réseaux sociaux</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #0f172a; color: #e2e8f0; }
+        .panel { background: rgba(30, 41, 59, .55); border: 1px solid rgba(255, 255, 255, .06); }
+        .lbl { display: block; font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: #94a3b8; margin-bottom: .3rem; }
+        .inp { width: 100%; background: #0b1220; border: 1px solid #334155; border-radius: .6rem; padding: .45rem .6rem; color: #f1f5f9; font-size: .9rem; }
+        .btn { padding: .5rem .9rem; border-radius: .7rem; font-weight: 800; font-size: .85rem; background: #1e293b; border: 1px solid #334155; color: #e2e8f0; }
+        .btn:hover { background: #334155; }
+        .btn-primary { background: #6366f1; border-color: #6366f1; color: #fff; }
+        .btn-primary:hover { background: #4f46e5; }
+        .row { display: grid; grid-template-columns: 34px 170px 1fr 80px 110px; gap: .5rem; align-items: center; }
+        .prev { width: 682px; height: 180px; border: 0; background: repeating-conic-gradient(#1e293b 0 25%, #172033 0 50%) 0 0 / 24px 24px; border-radius: .8rem; }
+    </style>
+    <link rel="stylesheet" href="/static/scrollbar.css">
+</head>
+<body class="font-sans antialiased flex min-h-screen">
+    {% if not embed %}{% include 'admin/sidebar.html' %}{% endif %}
+    <main class="flex-1 {% if embed %}p-4{% else %}p-6 md:p-10{% endif %} min-w-0 space-y-5">
+        {% if not embed %}
+        <header>
+            <h1 class="text-3xl font-extrabold text-white tracking-tight">Réseaux sociaux</h1>
+            <p class="text-slate-400 mt-1">Le bandeau qui fait défiler tes réseaux en bas de l'écran.</p>
+        </header>
+        {% endif %}
+
+        <div class="panel rounded-2xl p-5 space-y-3">
+            <h3 class="font-black text-white"><i class="fas fa-eye text-indigo-400 mr-1"></i>Aperçu (taille réelle dans OBS : 682 × 180)</h3>
+            <iframe class="prev" id="prev" src="/overlay/reseaux" title="Aperçu du bandeau"></iframe>
+            <div class="flex flex-wrap items-center gap-2 text-sm">
+                <span class="text-slate-400">Adresse pour OBS (source navigateur 682 × 180) :</span>
+                <code class="bg-slate-900 px-2 py-1 rounded" id="obsUrl"></code>
+                <button class="btn" id="copy">Copier</button>
+            </div>
+        </div>
+
+        <div class="panel rounded-2xl p-5 space-y-3">
+            <h3 class="font-black text-white"><i class="fas fa-share-nodes text-indigo-400 mr-1"></i>Réseaux (dans l'ordre d'affichage)</h3>
+            <div class="row text-[11px] font-black uppercase text-slate-500"><span></span><span>Réseau</span><span>Pseudo affiché</span><span>Actif</span><span></span></div>
+            <div id="items" class="space-y-2"></div>
+            <button class="btn" id="add"><i class="fas fa-plus mr-1"></i>Ajouter un réseau</button>
+        </div>
+
+        <div class="panel rounded-2xl p-5 space-y-3">
+            <h3 class="font-black text-white"><i class="fas fa-sliders text-indigo-400 mr-1"></i>Affichage</h3>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div><label class="lbl">Affichage de chaque réseau (s)</label><input class="inp" type="number" step="0.5" min="1" max="60" id="display_sec"></div>
+                <div><label class="lbl">Entrée (s)</label><input class="inp" type="number" step="0.1" min="0.1" max="5" id="in_sec"></div>
+                <div><label class="lbl">Sortie (s)</label><input class="inp" type="number" step="0.1" min="0.1" max="5" id="out_sec"></div>
+                <div><label class="lbl">Pause entre deux (s)</label><input class="inp" type="number" step="0.1" min="0" max="10" id="gap_sec"></div>
+                <div><label class="lbl">Couleur</label><input class="inp h-10" type="color" id="color"></div>
+                <div><label class="lbl">Taille du texte (px)</label><input class="inp" type="number" min="16" max="160" id="size"></div>
+                <div><label class="lbl">Épaisseur</label><select class="inp" id="weight"><option value="300">Fine</option><option value="400">Normale (comme avant)</option><option value="700">Grasse</option></select></div>
+            </div>
+            <label class="flex items-center gap-2 text-sm"><input type="checkbox" id="theme"> <span><b>Suivre le thème des overlays</b> (police et couleur du thème appliqué dans Overlays OBS → Thèmes, comme le générique). Décoché : police Spartan et couleur ci-dessus.</span></label>
+            <div class="flex gap-2 pt-1"><button class="btn btn-primary" id="save">Enregistrer</button><span class="text-sm text-slate-400 self-center" id="state"></span></div>
+        </div>
+    </main>
+<script>
+(() => {
+    const $ = (id) => document.getElementById(id);
+    let cfg = null, NET = {};
+    const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    $('obsUrl').textContent = location.origin + '/overlay/reseaux';
+    $('copy').onclick = () => navigator.clipboard.writeText($('obsUrl').textContent).then(() => { $('copy').textContent = 'Copié ✓'; setTimeout(() => $('copy').textContent = 'Copier', 1500); });
+
+    function rows() {
+        $('items').innerHTML = cfg.items.map((it, k) => `<div class="row" data-k="${k}">
+            <i class="${esc((NET[it.network] || {}).icon)} text-2xl text-center"></i>
+            <select class="inp" data-f="network">${Object.entries(NET).map(([key, n]) => `<option value="${key}"${key === it.network ? ' selected' : ''}>${esc(n.name)}</option>`).join('')}</select>
+            <input class="inp" data-f="handle" maxlength="40" value="${esc(it.handle)}">
+            <label class="flex items-center gap-2 text-sm"><input type="checkbox" data-f="enabled"${it.enabled ? ' checked' : ''}> Actif</label>
+            <div class="flex gap-1"><button class="btn" data-a="up" title="Monter">↑</button><button class="btn" data-a="down" title="Descendre">↓</button><button class="btn" data-a="del" title="Retirer">✕</button></div>
+        </div>`).join('') || '<p class="text-slate-500 text-sm">Aucun réseau.</p>';
+        $('items').querySelectorAll('.row[data-k]').forEach(r => {
+            const k = +r.dataset.k;
+            r.querySelector('[data-f="network"]').onchange = (e) => { read(); cfg.items[k].network = e.target.value; rows(); };
+            r.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
+                read();
+                const a = b.dataset.a, j = a === 'up' ? k - 1 : k + 1;
+                if (a === 'del') cfg.items.splice(k, 1);
+                else if (j >= 0 && j < cfg.items.length) [cfg.items[k], cfg.items[j]] = [cfg.items[j], cfg.items[k]];
+                rows();
+            });
+        });
+    }
+    function read() {
+        $('items').querySelectorAll('.row[data-k]').forEach(r => {
+            const it = cfg.items[+r.dataset.k];
+            it.network = r.querySelector('[data-f="network"]').value;
+            it.handle = r.querySelector('[data-f="handle"]').value.trim();
+            it.enabled = r.querySelector('[data-f="enabled"]').checked;
+        });
+        ['display_sec', 'in_sec', 'out_sec', 'gap_sec', 'size', 'weight'].forEach(f => cfg[f] = +$(f).value);
+        cfg.color = $('color').value;
+        cfg.theme = $('theme').checked;
+    }
+    function fill(j) {
+        NET = j.networks; cfg = j; delete cfg.networks;
+        ['display_sec', 'in_sec', 'out_sec', 'gap_sec', 'size', 'color'].forEach(f => $(f).value = cfg[f]);
+        $('weight').value = String(cfg.weight);
+        $('theme').checked = cfg.theme !== false;
+        rows();
+    }
+    $('add').onclick = () => { read(); cfg.items.push({ network: 'discord', handle: '', enabled: true }); rows(); };
+    $('save').onclick = async () => {
+        read();
+        const r = await fetch('/admin/api/reseaux', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: cfg }) });
+        if (!r.ok) { $('state').textContent = 'Erreur à l\'enregistrement.'; return; }
+        fill(await r.json());
+        $('state').textContent = 'Enregistré ✓ (l\'overlay prend les changements au tour suivant)';
+        $('prev').src = '/overlay/reseaux?t=' + Date.now();
+    };
+    fetch('/api/reseaux?t=' + Date.now()).then(r => r.json()).then(fill);
+})();
+</script>
+</body>
+</html>
