@@ -213,7 +213,7 @@ async def tcg_lineage(copy_id: int):
         if not k or k["rarity"] != "unique":
             raise HTTPException(status_code=404, detail="Exemplaire introuvable.")
         trades = await (await db.execute("SELECT from_name, to_name, $1 = ANY(give) AS gave, resolved_at FROM tcg_trades "
-                                         "WHERE status = 'accepted' AND ($1 = ANY(give) OR $1 = ANY(want)) ORDER BY resolved_at", (copy_id,))).fetchall()
+                                         "WHERE status IN ('accepted', 'gift') AND ($1 = ANY(give) OR $1 = ANY(want)) ORDER BY resolved_at", (copy_id,))).fetchall()
         born = await (await db.execute("SELECT opened_at FROM tcg_boosters WHERE opened_at IS NOT NULL AND cards::jsonb @> to_jsonb($1::int) "
                                        "ORDER BY opened_at LIMIT 1", (copy_id,))).fetchone()
     owners = []
@@ -267,6 +267,15 @@ async def api_trades(identity: ViewerIdentity = Depends(require_viewer)):
 async def api_trade_new(p: TradePayload, identity: ViewerIdentity = Depends(require_viewer)):
     try:
         return await X.propose(identity.user_id, p.to, p.give)
+    except ValueError as e:
+        _err(e)
+
+
+@public_router.post("/api/tcg/gift")
+async def api_gift(p: TradePayload, identity: ViewerIdentity = Depends(require_viewer)):
+    """Offrir des exemplaires (avec leur numéro) à un autre viewer : la propriété change tout de suite."""
+    try:
+        return await X.gift(identity.user_id, p.to, p.give)
     except ValueError as e:
         _err(e)
 

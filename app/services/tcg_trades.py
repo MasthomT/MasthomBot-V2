@@ -243,3 +243,57 @@ async def admin_cancel(trade_id: int):
     async with get_db_connection() as db:
         await db.execute("UPDATE tcg_trades SET status = 'cancelled', note = 'annulé par le streamer', resolved_at = now() WHERE id = $1 AND status IN ('pending', 'answered')",
                          (int(trade_id),))
+
+
+# ─────────────── dons : transférer la propriété d'exemplaires (avec leur numéro) à un autre viewer ───────────────
+# Pas de contrepartie ni d'accord à attendre : les exemplaires changent de main tout de suite. Ils gardent leur numéro
+# (n° de série) et leur brillance ; le don apparaît dans l'historique des deux viewers et dans la lignée des 1 of 1.
+# Un don ne compte pas comme un échange pour les défis.
+GIFT_PER_DAY = 20       # exemplaires offerts par viewer sur 24 h (évite de vider un compte d'un coup)
+
+
+async def find_recipient(name: str) -> dict:
+    """Un collectionneur, ou n'importe quel viewer connu du bot (pour offrir à quelqu'un qui n'a pas encore de cartes)."""
+    try:
+        return await find_viewer(name)
+    except ValueError:
+        pass
+    clean = (name or "").strip().lstrip("@").lower()
+    async with get_db_connection() as db:
+        row = await (await db.execute("SELECT twitch_id, username FROM viewers WHERE lower(username) = $1 AND twitch_id IS NOT NULL AND twitch_id <> '' LIMIT 1",
+                                      (clean,))).fetchone()
+    if not row:
+        raise ValueError("Aucun viewer à ce nom.")
+    return {"id": str(row["twitch_id"]), "name": row["username"]}
+
+
+async def gift(from_id: str, to_name: str, cards: list) -> dict:
+    await ensure_tables()
+    cards = check_side(cards)
+    target = await find_recipient(to_name)
+    if target["id"] == str(from_id):
+        raise ValueError("Tu ne peux pas t'offrir tes propres cartes.")
+    if target["id"] == str(settings.TWITCH_BROADCASTER_ID) or T.is_bot_name(target["name"]):
+        raise ValueError("Ce compte ne peut pas recevoir de cartes.")
+    from app.services.tcg_boosters import _lock, check_series
+    async with _lock:
+        async with get_db_connection() as db:
+            await _expire(db)
+            sent = (await (await db.execute("SELECT coalesce(sum(array_length(give, 1)), 0) AS n FROM tcg_trades WHERE from_id = $1 AND status = 'gift' "
+                                            "AND created_at > now() - interval '24 hours'", (str(from_id),))).fetchone())["n"]
+            if sent + len(cards) > GIFT_PER_DAY:
+                raise ValueError(f"Tu peux offrir {GIFT_PER_DAY} cartes par 24 h ; il t'en reste {max(0, GIFT_PER_DAY - sent)}.")
+            mine = await _owned(db, from_id, cards)
+            if len(mine) != len(cards):
+                raise ValueError("Une de ces cartes n'est plus dans ta collection.")
+            if await is_locked(db, cards):
+                raise ValueError("Une de ces cartes est engagée dans un échange en cours : annule-le d'abord.")
+            from_name = next(iter(mine.values()))
+            await db.execute("UPDATE tcg_copies SET owner_id = $1, owner_name = $2, source = 'cadeau', obtained_at = now() WHERE id = ANY($3::int[]) AND owner_id = $4",
+                             (target["id"], target["name"], cards, str(from_id)))
+            await db.execute("INSERT INTO tcg_trades (from_id, from_name, to_id, to_name, give, want, status, resolved_at) "
+                             "VALUES ($1, $2, $3, $4, $5, '{}', 'gift', now())", (str(from_id), from_name, target["id"], target["name"], cards))
+    logger.info(f"🎁 [TCG] {from_name} offre {len(cards)} carte(s) à {target['name']} (exemplaires {cards}).")
+    asyncio.create_task(check_series(target["id"]))
+    asyncio.create_task(_notify(f"🎁 {from_name} a offert {len(cards)} carte{'s' if len(cards) > 1 else ''} à @{target['name']} ! ➜ fel-x.icu/boosters"))
+    return {"to": target["name"], "given": len(cards)}
