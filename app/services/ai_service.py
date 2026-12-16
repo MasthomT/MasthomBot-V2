@@ -113,7 +113,8 @@ async def felix_vision_loop():
             desc = (resp.choices[0].message.content or "").strip()
 
             # On n'enregistre pas les captures hors-stream
-            if "hors stream" not in desc.lower() and "écran noir" not in desc.lower():
+            # … ni les refus / descriptions en anglais (ils pousseraient Félix à répondre en anglais)
+            if desc and not est_reponse_interdite(desc) and "hors stream" not in desc.lower() and "écran noir" not in desc.lower():
                 _stream_observations.append((now, desc))
                 if len(_stream_observations) > MAX_OBSERVATIONS:
                     _stream_observations.pop(0)
@@ -124,6 +125,41 @@ async def felix_vision_loop():
                 _mark_out_of_credits()
             else:
                 logger.error(f"❌ [VISION] Erreur capture : {e}")
+
+# --- Félix ne parle JAMAIS anglais ---
+# OpenAI renvoie parfois son refus standard en anglais (« I'm sorry, I can't help with that. »).
+_REFUS_RE = re.compile(
+    r"\b(i'?m sorry|i am sorry|i can'?t|i cannot|i'?m unable|i am unable|i won'?t|as an ai|"
+    r"i'?m not able|can'?t assist|can'?t help|unable to (help|assist|comply))\b", re.IGNORECASE)
+_MOTS_EN = {"the", "you", "your", "is", "are", "i", "i'm", "it's", "that", "this", "with", "what",
+            "and", "to", "of", "can't", "don't", "can", "help", "sorry", "have", "be", "not", "my", "me"}
+_MOTS_FR = {"le", "la", "les", "un", "une", "des", "de", "du", "et", "est", "tu", "je", "il", "elle",
+            "pas", "que", "qui", "ton", "ta", "tes", "mon", "ma", "mes", "en", "sur", "pour", "avec",
+            "c'est", "t'es", "j'ai", "ça", "ce", "on", "vous", "nous", "au", "aux", "mais", "ne", "se"}
+
+REPLIQUES_REFUS = [
+    "Miaou ? Non. Je fais semblant de pas avoir entendu, comme tout chat qui se respecte. 😼",
+    "Je passe mon tour sur celle-là, j'ai une sieste qui m'attend. 😴",
+    "Hmm… non. Pose-moi une autre question, humain.",
+    "Même pour des croquettes, je réponds pas à ça. 🐾",
+    "Joker ! Félix refuse de commenter. 😼",
+]
+
+
+def est_reponse_interdite(texte: str) -> bool:
+    """Vrai si la réponse est un refus d'IA ou est écrite en anglais."""
+    t = (texte or "").strip().replace("’", "'")
+    if not t:
+        return False
+    if _REFUS_RE.search(t):
+        return True
+    mots = re.findall(r"[a-zà-ÿ']+", t.lower())
+    if len(mots) < 3:
+        return False
+    en = sum(m in _MOTS_EN for m in mots)
+    fr = sum(m in _MOTS_FR for m in mots)
+    return en >= 2 and en > fr
+
 
 def is_birthday_today(birthday_str: str) -> bool:
     """Détecte si aujourd'hui est l'anniversaire, peu importe le format stocké."""
@@ -284,6 +320,7 @@ DATE DU JOUR EXACTE : {datetime.now().strftime('%d %B')} (Format Jour/Mois)
 5. LONGUEUR : Environ {response_length} caractères maximum.
 6. Ne dis JAMAIS "{nickname} :" ou "Félix :" au début de ta phrase.
 7. ROAST : {niveau_intensite}
+8. LANGUE : Tu réponds TOUJOURS et UNIQUEMENT en français, même si on te parle dans une autre langue, et même pour refuser quelque chose. Si tu ne veux pas répondre, esquive avec humour EN FRANÇAIS, dans ton personnage de chat, sans jamais dire que tu es une IA.
 
 [TA PERSONNALITÉ DE BASE - RÈGLE D'OR ABSOLUE]
 Tu dois STRICTEMENT respecter ce caractère à chaque instant, même quand tu commentes une image du stream :
@@ -327,6 +364,11 @@ Tu dois STRICTEMENT respecter ce caractère à chaque instant, même quand tu co
                     _mark_ok()
                     choice = response.choices[0]
                     reply = (choice.message.content or "").strip()
+                    if reply and est_reponse_interdite(reply):
+                        logger.warning(f"🇬🇧 [AI] Réponse refusée (anglais / refus d'IA) pour {username} "
+                                       f"(essai {attempt}/2) : {reply[:120]!r}")
+                        reply = ""
+                        continue
                     if reply:
                         break
                     logger.warning(f"⚠️ [AI] Réponse vide pour {username} (essai {attempt}/2, fin={choice.finish_reason}, "
@@ -337,7 +379,9 @@ Tu dois STRICTEMENT respecter ce caractère à chaque instant, même quand tu co
                         return None
                     logger.warning(f"⚠️ [AI] Échec pour {username} (essai {attempt}/2) : {type(e).__name__} : {e}")
             if not reply:
-                raise RuntimeError("aucune réponse de l'IA après 2 essais")
+                # Jamais d'anglais ni de « mon cerveau a grillé » pour un simple refus : une esquive de chat.
+                import random
+                return random.choice(REPLIQUES_REFUS)
 
             # Nettoyage des préfixes indésirables (Félix : / Je :)
             reply = re.sub(r"^(Félix|Je|Réponse)\s*dit\s*:\s*", "", reply, flags=re.IGNORECASE)
