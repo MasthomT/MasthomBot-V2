@@ -13,7 +13,7 @@ import json
 import logging
 import random
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -1343,10 +1343,6 @@ async def say_status(user_id: str, display: str):
 
 
 # ─────────────────────────── récompense « booster du jour » ───────────────────────────
-def _today() -> str:
-    return datetime.now(PARIS).strftime("%Y-%m-%d")
-
-
 async def _stream_started() -> datetime:
     """Début du live en cours (Twitch) ; à défaut, minuit (heure de Paris)."""
     try:

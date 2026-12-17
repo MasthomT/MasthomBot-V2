@@ -188,7 +188,6 @@ async def overlay_clips_quad(request: Request):
 
 @router.post("/clips/start_poll", dependencies=[Depends(require_admin)])
 async def start_clips_poll():
-    global LAST_PLAYED_CLIPS
     
     if not LAST_PLAYED_CLIPS:
         return {"error": "Aucun clip n'a été lancé récemment !"}

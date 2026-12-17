@@ -2,10 +2,8 @@ import asyncio
 import aiohttp
 import json
 import logging
-import os
 import time
 import collections
-from datetime import datetime
 import dotenv
 
 # État global consultable par le dashboard de santé
@@ -17,7 +15,6 @@ from app.core import settings_cache
 from app.repositories import viewer_repo
 from app.services.credits_service import credits_service
 from app.routes.overlays import trigger_overlay_event
-from app.services import twitch_poll_state
 
 SPIN_ANIMATION_SECONDS = 5.8
 
@@ -68,28 +65,6 @@ def _is_duplicate_sub(user_id: str) -> bool:
 async def log_stream_event(event_type, username, details):
     try:
         clean_username = str(username or "Inconnu").strip()
-        formatted_details = details
-        if isinstance(details, dict):
-            if event_type == "sub":
-                if details.get("is_gift"):
-                    formatted_details = f"A reçu un abonnement cadeau (Tier {details.get('tier', '1')})"
-                else:
-                    formatted_details = f"Abonnement Tier {details.get('tier', '1')} (+{details.get('xp', 0)} EXP)"
-            elif event_type == "subgift":
-                formatted_details = f"A offert {details.get('count', 1)} abonnement(s) Tier {details.get('tier', '1')} (+{details.get('xp', 0)} EXP)"
-            elif event_type == "raid":
-                formatted_details = f"Raid de {details.get('viewers', 0)} personnes (+{details.get('xp', 0)} EXP)"
-            elif event_type == "cheer":
-                formatted_details = f"Don de {details.get('bits', 0)} Bits (+{details.get('xp_gained', 0)} EXP)"
-            elif event_type == "follow":
-                formatted_details = details.get("msg", "Bienvenue !")
-            elif event_type == "reward":
-                formatted_details = f"Récompense récupérée : {details.get('reward_name', 'Inconnue')}"
-            elif event_type == "sanction":
-                formatted_details = details.get("reason", "Sanction appliquée")
-            else:
-                formatted_details = json.dumps(details, ensure_ascii=False)
-
         async with get_db_connection() as conn:
             await conn.execute(
                 "INSERT INTO stream_events (event_type, username, details, timestamp) VALUES ($1, $2, $3, NOW())",

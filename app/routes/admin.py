@@ -2,11 +2,10 @@ import os
 import psutil
 import time
 import aiohttp
-import dotenv
 import json
 
 from fastapi import APIRouter, Request, Form, Depends, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel # Ajout pour la messagerie Discord
 

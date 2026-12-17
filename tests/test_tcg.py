@@ -72,7 +72,7 @@ def test_clean_config():
                           "bits": [[500, "xl"], [100, "booster"], [200, "faux"]]}, B.DEFAULT_CONFIG)
     assert cfg["podium"] == {"1": "ultimate", "2": "", "3": ""}
     assert cfg["drop"]["command"] == "droptcg" and cfg["drop"]["interval_min"] == 2
-    assert cfg["bits"] == [[100, "booster"], [500, "xl"]]
+    assert cfg["bits"] == [[100, "booster", 1], [500, "xl", 1]]      # 3e valeur = nombre de boosters du palier
 
 
 def test_raid_split():
@@ -247,15 +247,13 @@ def test_recompenses_en_plus_et_delai_ouvrir():
                                       {"enabled": False, "title": "", "cost": 0, "kind": "inconnu", "per_stream": ""},
                                       {"enabled": True, "title": "Deluxe", "cost": 20000, "kind": "deluxe", "per_stream": 0},
                                       {"enabled": True, "title": "en trop"}],
-                          "open_window_sec": 9999}, cur)
+                          }, cur)
     r = cfg["rewards"]
     assert len(r) == 3
     assert r[0]["reward_id"] == "id-twitch-xl" and r[0]["cost"] == 4000 and r[0]["per_stream"] == 2   # l'id ne vient jamais du formulaire
     assert r[1]["title"] == "Booster Premium Fel-X" and r[1]["kind"] == "premium" and r[1]["per_stream"] == 1
     assert r[2]["per_stream"] == 0
-    assert cfg["open_window_sec"] == 600
-    assert "dans les 30 s" in B.open_hint({"open_command": "ouvrir", "open_window_sec": 30})
-    assert "pendant le live" in B.open_hint({"open_command": "ouvrir", "open_window_sec": 0})
+    assert "!ouvrir" in B.open_hint({"open_command": "ouvrir"}) and "fel-x.icu/boosters" in B.open_hint({"open_command": "ouvrir"})
 
 
 def test_delai_recuperation_recompenses():

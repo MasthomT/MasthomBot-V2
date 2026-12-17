@@ -812,7 +812,6 @@ async def _viewer_cards(session, bid: str) -> list:
         u = users.get(k) or {}
         role = "Modérateur" if roles[k] == "mod" else "VIP" if roles[k] == "vip" else "Artiste" if v["is_artist"] else "Viewer"
         subm = v["sub_months"] or 0
-        hours = round((v["watchtime"] or 0) / 3600)   # watchtime en secondes
         acc = fr_date(u.get("created_at")) if u.get("created_at") else ""
         acc_years = (now - datetime.fromisoformat(u["created_at"].replace("Z", "+00:00"))).days // 365 if u.get("created_at") else 0
         cards.append(dict(

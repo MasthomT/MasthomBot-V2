@@ -448,8 +448,3 @@ async def list_commands(active_only: bool = False) -> list:
         rows = await c.fetchall()
         return [dict(r) for r in rows]
 
-
-async def delete_command(cmd_id: int) -> bool:
-    async with get_db_connection() as conn:
-        await conn.execute("DELETE FROM custom_commands WHERE id = $1", (cmd_id,))
-        return True

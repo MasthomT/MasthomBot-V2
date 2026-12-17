@@ -1,5 +1,5 @@
 import logging
-from typing import Optional, List
+from typing import Optional
 from app.models.viewer import ViewerCreate, ViewerUpdate, ViewerResponse
 from app.core.database import get_db_connection
 
@@ -186,21 +186,6 @@ async def ensure_viewer(twitch_id: str, username: str) -> None:
             """, twitch_id, username) 
     except Exception as e:
         logger.error(f"❌ [DB ERROR] Erreur ensure_viewer : {e}")
-
-async def get_viewer_by_name(username: str) -> Optional[ViewerResponse]:
-    try:
-        async with get_db_connection() as db:
-            c = await db.execute("SELECT * FROM viewers WHERE LOWER(username) = LOWER($1)", (username,))
-            row = await c.fetchone()
-            if row:
-                data = _inject_level(dict(row))
-                try:
-                    return ViewerResponse(**data)
-                except Exception as e:
-                    return data
-            return None
-    except Exception as e:
-        return None
 
 async def get_all_viewers():
     try:

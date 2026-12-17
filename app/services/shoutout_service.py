@@ -1,7 +1,6 @@
 import asyncio
 import aiohttp
 import logging
-from app.core.database import get_db_connection
 from app.core import settings_cache
 from app.core.config import settings
 

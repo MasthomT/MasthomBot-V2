@@ -1,7 +1,7 @@
 """API d'admin du podium First / Deuz / Troiz (page : /admin/rewards#podium, voir app/services/podium_service.py)."""
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.core.database import get_db_connection

@@ -67,31 +67,17 @@ async def close_db_pool() -> None:
         await pool.close()
 
 
-class DBConnection:
-    """Connexion empruntée au pool, avec une interface façon « curseur » :
-
-        cur = await conn.execute("SELECT … WHERE id = $1", (id,))
-        row = await cur.fetchone()
-
-    Les requêtes partent telles quelles à PostgreSQL (marqueurs $1, $2…). L'ancienne
-    couche de traduction SQLite (« ? », datetime('now'), PRAGMA…) a été retirée le
-    12/11/2026 : toutes les requêtes du code sont écrites en SQL PostgreSQL.
-    """
+class _Cursor:
+    """Résultat d'UNE requête. Chaque execute() en crée un neuf : lancer une 2e requête
+    avant d'avoir lu la 1re ne remplace plus ses lignes (bug du « tout recycler » du 15/12/2026)."""
     _WRITE_VERBS = {"INSERT", "UPDATE", "DELETE", "ALTER", "CREATE", "DROP"}
 
-    def __init__(self, conn):
-        self.conn = conn
-        self.sql = None
-        self.params = ()
+    def __init__(self, owner, sql: str, params: tuple):
+        self._owner = owner
+        self.sql, self.params = sql, params
         self._results = []
         self._iter = None
-
-    def execute(self, sql: str, *params):
-        # Accepte execute(sql, (a, b)) comme execute(sql, a, b)
-        if len(params) == 1 and isinstance(params[0], (tuple, list)):
-            params = tuple(params[0])
-        self.sql, self.params = sql, params
-        return self
+        self._done = False
 
     async def __aenter__(self):
         await self._do_execute()
@@ -104,18 +90,22 @@ class DBConnection:
         return self._do_execute().__await__()
 
     async def _do_execute(self):
-        if not self.sql:
+        if self._done or not self.sql:
             return self
+        self._done = True
         upper = self.sql.upper()
         first_word = upper.split(None, 1)[0] if upper.strip() else ""
         # Un INSERT/UPDATE/DELETE … RETURNING doit passer par fetch(), sinon les lignes sont perdues.
         if first_word in self._WRITE_VERBS and "RETURNING" not in upper:
-            await self.conn.execute(self.sql, *self.params)
+            await self._owner.conn.execute(self.sql, *self.params)
             self._results = []
         else:
-            self._results = await self.conn.fetch(self.sql, *self.params)
+            self._results = await self._owner.conn.fetch(self.sql, *self.params)
         self._iter = iter(self._results)
         return self
+
+    def execute(self, sql: str, *params):
+        return self._owner.execute(sql, *params)
 
     async def commit(self):
         """Sans effet (asyncpg valide chaque requête) ; gardé pour compatibilité."""
@@ -127,6 +117,40 @@ class DBConnection:
         if self._iter:
             return next(self._iter, None)
         return None
+
+
+class DBConnection:
+    """Connexion empruntée au pool, avec une interface façon « curseur » :
+
+        cur = await conn.execute("SELECT … WHERE id = $1", (id,))
+        row = await cur.fetchone()
+
+    Les requêtes partent telles quelles à PostgreSQL (marqueurs $1, $2…). L'ancienne
+    couche de traduction SQLite (« ? », datetime('now'), PRAGMA…) a été retirée le
+    12/11/2026 : toutes les requêtes du code sont écrites en SQL PostgreSQL.
+    Chaque execute() rend son propre curseur ; conn.fetchone()/fetchall() lisent la
+    dernière requête lancée (ancien usage, encore présent dans quelques services).
+    """
+
+    def __init__(self, conn):
+        self.conn = conn
+        self._last = None
+
+    def execute(self, sql: str, *params):
+        # Accepte execute(sql, (a, b)) comme execute(sql, a, b)
+        if len(params) == 1 and isinstance(params[0], (tuple, list)):
+            params = tuple(params[0])
+        self._last = _Cursor(self, sql, params)
+        return self._last
+
+    async def commit(self):
+        """Sans effet (asyncpg valide chaque requête) ; gardé pour compatibilité."""
+
+    async def fetchall(self):
+        return await self._last.fetchall() if self._last else []
+
+    async def fetchone(self):
+        return await self._last.fetchone() if self._last else None
 
 
 @asynccontextmanager

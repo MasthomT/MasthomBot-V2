@@ -36,7 +36,8 @@ def test_first_try(monkeypatch):
 
 def test_gives_up(monkeypatch):
     out, seen = _ask([None, None], monkeypatch)
-    assert "grillé" in out and len(seen) == 2 and not A._conv_history
+    # deux réponses vides : une esquive de chat en français (jamais « cerveau grillé » ni d'anglais)
+    assert out in A.REPLIQUES_REFUS and len(seen) == 2 and not A._conv_history
 
 
 class _Quota(Exception):

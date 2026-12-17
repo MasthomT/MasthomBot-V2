@@ -1,6 +1,5 @@
 import logging
 import aiohttp
-import os
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse

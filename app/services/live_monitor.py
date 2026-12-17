@@ -2,7 +2,6 @@ import asyncio
 import aiohttp
 import logging
 import dotenv
-import os
 from app.services.notification_service import notification_service
 from app.core.database import get_db_connection
 from app.core import settings_cache

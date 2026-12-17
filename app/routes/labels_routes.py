@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from fastapi.templating import Jinja2Templates
 
 NO_CACHE = {"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"}
-from app.services.label_service import LABELS_DIR, register_label_client, unregister_label_client
+from app.services.label_service import register_label_client, unregister_label_client
 # On crée le routeur FastAPI (l'équivalent du Blueprint)
 router = APIRouter()
 

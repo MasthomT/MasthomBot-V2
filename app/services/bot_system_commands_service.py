@@ -477,7 +477,6 @@ async def _load_cache():
 
 
 async def get_all_configs() -> dict:
-    global _cache, _cache_at
     if _cache is None or (time.time() - _cache_at) > CACHE_TTL:
         await _load_cache()
     return _cache

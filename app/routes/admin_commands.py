@@ -1,13 +1,11 @@
 import json
-import re
 import os
 import shutil
 import base64
 from datetime import datetime
-from fastapi import APIRouter, Depends, Request, Form, UploadFile, File
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse
+from fastapi import APIRouter, Depends, Request, UploadFile, File
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
 from app.core.database import get_db_connection
 from app.core.security import require_admin
 

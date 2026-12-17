@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import json
-import aiohttp
 from datetime import datetime
 
 from app.repositories import viewer_repo
